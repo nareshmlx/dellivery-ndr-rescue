@@ -82,7 +82,7 @@ class AfterTheBookingTests(unittest.TestCase):
         w = self.booked()
         w.say("okay")
         self.assertIn("tomorrow evening (Tuesday, 22 December)", w.say("when will it come?")[0])
-        self.assertIn("someone from our team", w.say("great, can my neighbour take it")[0])
+        self.assertIn("our team", w.say("great, can my neighbour take it")[0])
         self.assertEqual((w.conv()["state"], w.conv()["ops_reason"]), ("needs_ops", "question_after_booking"))
 
     def test_stop_and_changes_still_work_after_goodbye(self):
@@ -192,8 +192,78 @@ class OtherOutcomeTests(unittest.TestCase):
         self.assertIn("செவ்வாய்", w.last[0])
         self.assertIn("22 December", w.say("actually tomorrow morning please")[0])
 
+    def test_asking_for_a_language_switches_and_stays(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "what?", "tamil")
+        self.assertIn("தமிழ்ல", w.last[0])
+        self.assertEqual(w.conv()["state"], "awaiting_reply")
+        self.assertIn("செவ்வாய்", w.say("tomorrow evening")[0])  # typed in English, still answered in Tamil
+        self.assertIn("continue in English", w.say("english please")[0])
+        self.assertEqual((w.conv()["state"], w.writes()), ("draft_pending", []))  # the booking still waits for a yes
+        w.say("yes")
+        self.assertEqual(w.conv()["state"], "resolved")
+
+    def test_tamil_in_english_letters(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "tamil", "tomorrow", "mathiyam", "seringa")
+        self.assertEqual(w.writes()[0][1]["slot"], "afternoon")
+        self.assertEqual(w.conv()["state"], "resolved")
+        w = chat("CUSTOMER_NOT_REACHABLE", "message anuppathinga")  # "don't send messages", not "return my order"
+        self.assertEqual(w.conv()["state"], "opted_out")
+
+    def test_questions_the_order_answers(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "399 ah?")
+        self.assertIn("₹399", w.last[0])
+        self.assertEqual((w.conv()["state"], w.writes()), ("draft_pending", []))  # asking the price is not a yes
+        w.say("yes")
+        for text in ("399 ah?", "how much", "evlo"):
+            self.assertIn("₹399", w.say(text)[0])
+        self.assertIn("Kurta", w.say("which order is this?")[0])
+        self.assertEqual((w.conv()["state"], len(w.writes())), ("resolved", 1))
+        w = chat("COD_NOT_READY", "can i pay online", "yes", "how much?")
+        self.assertIn("link", w.last[0])
+        w = chat("CUSTOMER_REFUSED", "send it back", "yes", "how much?")
+        self.assertIn("nothing to pay", w.last[0])
+
+    def test_no_answer_says_so_and_confirms_the_booking(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "yes", "what colour is the courier's bike?")
+        self.assertIn("contact you here", w.last[0])
+        self.assertIn("still booked for tomorrow morning", w.last[1])
+        self.assertEqual((w.conv()["state"], w.say("okay")), ("needs_ops", []))  # then it stops
+        self.assertIn("₹399", w.say("399 ah?")[0])
+
+    def test_return_it_never_confirms_a_booking(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "कल शाम", "रिटर्न कर दो", language="hi")  # was once read as "yes"
+        self.assertEqual((w.writes(), w.conv()["draft"]["action"]), ([], "rto"))
+
+    def test_a_clock_time_picks_the_slot(self):
+        for time, slot in [("2 maniku", "afternoon"), ("2", "afternoon"), ("10 baje", "morning"), ("5:30", "evening")]:
+            w = chat("CUSTOMER_NOT_REACHABLE", "nalaiku", time, "yes")
+            self.assertEqual([(a, p["slot"]) for a, p in w.writes()], [("reattempt", slot)], time)
+
+    def test_a_language_request_is_never_an_address_and_never_a_stop(self):
+        w = chat("ADDRESS_ISSUE", "tamil", remark="Could not locate, landmark needed")
+        self.assertEqual((w.conv()["language"], w.conv()["draft"]), ("ta", None))
+        w = chat("CUSTOMER_NOT_REACHABLE", "don't message me in Hindi", language="hi")
+        self.assertEqual((w.conv()["language"], w.conv()["state"], w.writes()), ("en", "awaiting_reply", []))
+        w = chat("CUSTOMER_NOT_REACHABLE", "don't message me")
+        self.assertEqual(w.conv()["state"], "opted_out")
+
+    def test_language_request_takes_the_chat_back_from_the_queue(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "hmm", "hmm hmm", "hindi mein baat karo")
+        self.assertEqual((w.conv()["language"], w.conv()["state"]), ("hi", "awaiting_reply"))
+        w = chat("CUSTOMER_NOT_REACHABLE", "I want to talk to a person", "tamil")
+        self.assertEqual((w.conv()["language"], w.conv()["state"]), ("ta", "needs_ops"))  # they asked for a person
+
+    def test_what_is_explained_once_then_the_desk(self):
+        w = chat("CUSTOMER_NOT_REACHABLE", "what?")
+        self.assertIn("hasn't reached you", w.last[0])
+        w.say("what?", "what?")
+        self.assertEqual(w.conv()["state"], "needs_ops")
+        for text, language in [("kya?", "hinglish"), ("समझ नहीं आया", "hi"), ("புரியவில்லை", "ta")]:
+            w = chat("CUSTOMER_NOT_REACHABLE", text, language=language)
+            self.assertEqual(w.kinds().count("explained"), 1, text)
+
     def test_are_you_a_bot_gets_an_honest_answer(self):
-        for text, language, honest in [("are you a bot?", "en", "automated"), ("kaun ho?", "hinglish", "automated"), ("आप कौन हैं?", "hi", "ऑटोमेटेड"), ("நீங்கள் யார்?", "ta", "தானியங்கி")]:
+        for text, language, honest in [("are you a bot?", "en", "automated"), ("kaun ho?", "hinglish", "automated"), ("आप कौन हैं?", "hi", "ऑटोमेटेड"), ("நீங்கள் யார்?", "ta", "ஆட்டோமேட்டிக்")]:
             w = chat("CUSTOMER_NOT_REACHABLE", "tomorrow evening", text, language=language)
             self.assertIn(honest, w.last[0])
             self.assertEqual((w.writes(), w.conv()["state"]), ([], "draft_pending"))  # the booking is still waiting for a yes

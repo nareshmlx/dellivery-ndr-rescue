@@ -21,7 +21,7 @@ from pathlib import Path
 
 log = logging.getLogger("chat")
 # Only these parts of an event go to the log. The rest can hold an address or free text.
-SAFE_DETAILS = ("reason", "attempt", "intent", "action", "outcome", "status", "try", "tries", "served", "why")
+SAFE_DETAILS = ("reason", "attempt", "intent", "action", "outcome", "status", "try", "tries", "served", "why", "language")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (

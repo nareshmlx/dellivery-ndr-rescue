@@ -10,6 +10,7 @@ The order of the checks in understand() matters and each step says why.
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -41,7 +42,8 @@ def _pattern(phrases: tuple) -> re.Pattern:
     """
     parts = []
     for phrase in phrases:
-        phrase = normalise(phrase) if not phrase.isascii() else phrase
+        if not phrase.isascii():  # lower case would turn \S (any letter) into \s (a space)
+            phrase = normalise(phrase.replace("\\S", "[^ ]"))
         if re.search(f"[{TAMIL}]", phrase):
             # A final "silent" dot changes when an ending is added: ஆன்லைன் -> ஆன்லைனில்.
             stem = phrase[:-1] if len(phrase) > 4 and phrase.endswith("\u0bcd") else phrase
@@ -88,6 +90,41 @@ def detect_language(text: str) -> str | None:
     return "en" if english else None
 
 
+def asked_language(low: str) -> tuple:
+    """(language they ask for or None, is that all the message says?)
+
+    "tamil" -> ("ta", True). "tomorrow evening, in tamil" -> ("ta", False).
+    "I don't know Hindi" -> (None, True): the language of that message itself will do.
+    """
+    low = without(low, w.NOT_A_LANGUAGE)
+    wanted = without(low, w.NOT_THIS_LANGUAGE)
+    found = {code: _pattern(tuple(names)).search(wanted) for code, names in w.LANGUAGE_NAMES.items()}
+    first = min((m.start(), code) for code, m in found.items() if m)[1] if any(found.values()) else None
+    if first is None and wanted == low:
+        return None, False
+    every_name = [name for names in w.LANGUAGE_NAMES.values() for name in names]
+    others = _bare(without(wanted, every_name)).split()
+    only = all(word in w.LANGUAGE_FILLERS for word in others)
+    return (first if only or has(wanted, w.LANGUAGE_ASKED) else None), only
+
+
+def is_confused(low: str) -> bool:
+    """"What?", "samajh nahi aaya", or just "??"."""
+    bare = _bare(low)
+    if not bare:
+        return "?" in low
+    return any(re.fullmatch(normalise(p) if not p.isascii() else p, bare) for p in w.CONFUSED)
+
+
+def _just_do_it(low: str) -> bool:
+    return has(low, w.DO_IT) and all(word in w.DO_IT_FILLERS for word in _bare(without(low, w.DO_IT)).split())
+
+
+def _bare(low: str) -> str:
+    """Without punctuation."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s'\u0900-\u0963\u0966-\u0dff]", " ", low)).strip()
+
+
 # ---- opt-out -------------------------------------------------------------------
 
 def is_opt_out(text: str) -> bool:
@@ -107,16 +144,31 @@ def is_opt_out(text: str) -> bool:
 
 _ALL_DAYS = [d for n in (2, 1, 0) for d in w.DAY_WORDS[n]] + [d for names in w.WEEKDAYS for d in names]
 _ALL_SLOTS = [s for names in w.SLOT_WORDS.values() for s in names]
-_NOT_AFTER = r"(?:nahi|nahin|nhi|mat|not|isn'?t|won'?t|doesn'?t|is not|will not|नहीं|नही|मत|வேண்டாம்|முடியாது|இல்லை)"
+_NOT_AFTER = r"(?:nahi|nahin|nhi|mat|not|isn'?t|won'?t|doesn'?t|is not|will not|नहीं|नही|मत|வேண்டாம்|வேண்டாங்க|வேணாம்|வேணாங்க|முடியாது|முடியாதுங்க|முடியல|இல்லை|இல்ல|இல்லங்க|" + w._DONT_WANT_TA + r"|mudiya[a-z]*|il+a|il+ai)"
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5,
                  "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3, "நான்கு": 4, "ஐந்து": 5}
 _NUMBER = "(" + r"\d{1,2}|" + "|".join(_NUMBER_WORDS) + ")"
 
 
+# Only days and slots, because the read-back shows them to the customer before anything is booked.
+_SPELLINGS = ["tomorrow", "morning", "afternoon", "evening", "tonight", "dopahar", "madhiyam", "sayangalam", "naalaikku", "naalannaikku", "marunaal",
+              "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+@lru_cache(maxsize=2000)
+def _closest(word: str) -> str:
+    return (difflib.get_close_matches(word, _SPELLINGS, n=1, cutoff=0.86) or [word])[0]
+
+
+def fix_spelling(low: str) -> str:
+    """Typos in days and slots: "mornig" -> "morning", "tomorow" -> "tomorrow"."""
+    return re.sub(r"[a-z]{6,}", lambda m: _closest(m[0]), low)
+
+
 def _drop_ruled_out(text: str, names: list) -> str:
     """Remove days or slots the customer says do NOT work: "kal nahi, parso", "not tomorrow"."""
     any_name = "(?:" + "|".join(normalise(n) for n in names) + ")"
-    text = re.sub(rf"(?<!\w){any_name}(?: ko| को)? {_NOT_AFTER}(?!\w)", " ", text)
+    text = re.sub(rf"(?<!\w){any_name}[{TAMIL}]*(?: ko| को)? {_NOT_AFTER}(?!\w)", " ", text)
     text = re.sub(rf"(?<!\w){any_name} (?:main|mai|hum|मैं|हम) [^,.।]*?(?:nahi|nahin|नहीं)[^,.।]*", " ", text)
     text = re.sub(rf"(?<!\w)(?:not|can'?t|cannot|won'?t|don'?t|not (?:available|free|possible|here|around))"
                   rf"(?: (?:be|do|at|home|come|deliver|on|for|in|the|available|make|it|here))* {any_name}(?!\w)", " ", text)
@@ -180,7 +232,7 @@ def _relative_day(text: str, today: dt.date) -> dt.date | None:
     return today if has(text, w.DAY_WORDS[0]) else None
 
 
-def find_slot(text: str) -> str | None:
+def find_slot(text: str, just_asked: bool = False) -> str | None:
     text = re.sub(r"good (morning|afternoon|evening|night)", " ", normalise(text))
     text = _drop_ruled_out(text, _ALL_SLOTS)
     # The last slot wins: "not home in the morning, come in the evening". If two end at the
@@ -189,16 +241,33 @@ def find_slot(text: str) -> str | None:
                  for m in _pattern(tuple(names)).finditer(text)]
     if mentioned:
         return max(mentioned)[2]
-    m = re.search(r"(?<!\d)(\d{1,2})(?:[:.]\d\d)? ?(am|pm|a\.m|p\.m|baje|बजे|மணி|o'?clock)", text) \
-        or re.search(r"(?:after|by|before|around|between) (\d{1,2})()(?![\d/-]| ?days?| din)", text) \
-        or re.search(r"(?<!\w)at (\d{1,2})()(?= ?(?:$|[,.!?]|today|tomorrow|on|pls|please))", text)
+    return _slot_from_time(text, just_asked)
+
+
+_TIME = r"(\d{1,2})(?:[:.][0-5]\d)?"
+_UNIT = r"(am|pm|a\.m|p\.m|baje?y?|bje|बजे|மணி(?! ?நேர)|mani(?! ?ner)|o'? ?clock|ish)"
+_EARLIER = r"^\S* ?(?:ku |kku )?(?:se pehle|ke pehle|से पहले|के पहले|munnadi|munna|முன்)|^(?:k*ulla|க்குள்)"
+
+
+def _slot_from_time(text: str, just_asked: bool) -> str | None:
+    """The TMS only knows three slots, so "2 maniku" (at 2) is the afternoon."""
+    # "do baje", "rendu mani", "two pm": number words count only in front of a time word.
+    text = re.sub(rf"(?<!\w)({'|'.join(w.HOUR_WORDS)}) (?={_UNIT})", lambda m: f"{w.HOUR_WORDS[m[1]]} ", text)
+    text = re.sub(r"(?<!\d)(\d{1,2})([0-5]\d) ?(am|pm)", r"\1:\2 \3", text)  # "230 pm"
+    m = re.search(rf"(?<![\d:.]){_TIME} ?{_UNIT}", text) \
+        or re.search(r"(?:after|by|before|around|between|past) (\d{1,2})()(?![\d/-]| ?days?| din)", text) \
+        or re.search(r"(?<!\d)(\d{1,2})() ?k?ku (?:mela|apram|apparam|munnadi)", text) \
+        or re.search(r"(?<!\w)at (\d{1,2})()(?:[:.]\d\d)?(?= ?(?:$|[,.!?]|today|tomorrow|on|pls|please))", text) \
+        or re.search(r"(?<![\d:/-])(\d{1,2})():[0-5]\d(?![\d:])", text)
+    if not m and just_asked:  # "Morning, afternoon or evening?" - "2", "2.30", "2-4", "around 2 ok"
+        m = re.fullmatch(rf"(?:around |by |at |from )?{_TIME}()(?: ?(?:-|to|se) ?{_TIME})?(?: ?(?:ku|ok|okay|pls|please))?[.!]?", text)
     if not m or not 1 <= int(m[1]) <= 23:
         return None
     hour, unit = int(m[1]), m[2]
-    if m[0].startswith("before"):
-        hour -= 1  # "before 12" is still the morning
-    if unit.startswith("p") and hour < 12 or not unit.startswith("a") and hour < 7:
-        hour += 12  # "5 baje" and "after 5" mean 5 in the afternoon
+    if re.search(r"before $", text[:m.start()]) or m[0].startswith("before") or re.search(_EARLIER, text[m.end():]):
+        hour, unit = hour - 1, "" if hour == 12 else unit  # "before 12" is still the morning
+    if unit.startswith("p") and hour < 12 or not unit.startswith("a") and hour < 8:
+        hour += 12  # "5 baje" and "after 7" mean the evening; "subah 7 baje" never gets here
     return "morning" if hour < 12 else "afternoon" if hour < 16 else "evening"
 
 
@@ -335,29 +404,37 @@ class Understood:
     money: bool = False             # also asked for a discount, refund or similar
     yes: bool = False
     no: bool = False
+    language: str | None = None     # a language they asked for: "tamil please"
 
 
 def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
                address_draft: bool = False, asking: str | None = None) -> Understood:
     """Intents: opt_out, address, abuse, human, who, offtopic, refuse, prepaid, reschedule,
-    money, address_ok, no, yes, want, unknown."""
+    money, address_ok, no, yes, want, amount, item, language, confused, unknown."""
     low = normalise(text)
-    if is_opt_out(text):
+    # "Don't message me in Hindi" is about Hindi, not a STOP.
+    if is_opt_out(without(low, w.NOT_THIS_LANGUAGE)):
         return Understood("opt_out")
+    # Both come before the address rules, or "tamil" would be saved as a landmark.
+    language, nothing_else = asked_language(low)
+    if nothing_else:
+        return Understood("language", language=language)
+    if is_confused(low):
+        return Understood("confused")
 
     expected = address_draft or reason == "ADDRESS_ISSUE"
     address = parse_address(text, city, asking, expected)
     has_pin = bool(address.pincode or address.bad_pincode)
     says_wrong = has(low, w.ADDRESS_WRONG) and re.search(
-        "wrong|galat|missing|change|update|new|incomplete|incorrect|गलत|बदल|अधूरा|தவறு|மாற்ற", low)
+        "wrong|galat|missing|change|update|new|incomplete|incorrect|thap+u|thavaru|ma+t+h?(th)?(anum|u)|गलत|बदल|अधूरा|தவறு|மாற்ற", low)
     is_address = bool((expected and (address.line1 or address.landmark or has_pin))
                       or (address.line1 and (address.landmark or has_pin))
                       or (has_pin and has(low, w.ADDRESS_WRONG)) or says_wrong)
 
     # Inside an address message, look for a day only in the words around the address
     # ("Evening Star Apartments" is not a slot), and only trust a day with a slot.
-    timing = address.rest if is_address else low
-    day, slot = find_day(timing, today), find_slot(timing)
+    timing = address.rest if is_address else fix_spelling(low)
+    day, slot = find_day(timing, today), find_slot(timing, just_asked=asking == "slot")
     day_and_slot = bool(day and slot)
     if is_address and not day_and_slot:
         day = slot = None
@@ -369,11 +446,13 @@ def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
     prepaid = has(without(low, w.NOT_PREPAID), w.PREPAID)
     short = without(low, w.NO_PROBLEM)
     no = has(short, w.NO)
-    yes = has(low, w.YES) and not no and not has(low, w.BUT + w.NOT_YES) and len(low.split()) <= 8
+    yes = (has(low, w.YES) or _just_do_it(low)) and not no and not has(low, w.BUT + w.NOT_YES) and len(low.split()) <= 8
 
     facts = dict(day=day, slot=slot, money=money, yes=yes, no=no)
     useful = day_and_slot or refuse or prepaid
 
+    if not is_address:
+        facts["language"] = language
     if is_address and not refuse:
         return Understood("address", address=address, **facts)
     # Angry or off-topic only counts if there is nothing we can act on:
@@ -397,6 +476,10 @@ def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
         return Understood("money", **facts)
     if day or slot:
         return Understood("reschedule", **facts)
+    if has(without(low, w.NOT_AMOUNT), w.AMOUNT):
+        return Understood("amount", **facts)
+    if has(low, w.ITEM):
+        return Understood("item", **facts)
     if has(low, w.ADDRESS_OK):
         return Understood("address_ok", **facts)
     if has(low, w.WANT) or has(low, w.NOT_REFUSE):
@@ -405,4 +488,4 @@ def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
         return Understood("no", **facts)
     if yes:
         return Understood("yes", **facts)
-    return Understood("unknown", **facts)
+    return Understood("language" if facts.get("language") else "unknown", **facts)

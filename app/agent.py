@@ -38,6 +38,7 @@ OPENERS = {"CUSTOMER_NOT_REACHABLE": "open_not_reachable", "FUTURE_DELIVERY_REQU
            "ADDRESS_ISSUE": "open_address", "COD_NOT_READY": "open_cod", "CUSTOMER_REFUSED": "open_refused"}
 # The bot may pick these up again if the customer comes back with something clear.
 RESUMABLE = ("no_reply", "unclear", "asked_for_human", "tms_unavailable")
+FACTS = ("amount", "item")  # questions the order itself answers
 ACTIONABLE = ("reschedule", "address", "address_ok", "prepaid", "refuse", "want")
 
 
@@ -152,18 +153,24 @@ class Agent:
         if self._is_opted_out(conv):
             return
         draft = conv["draft"] or {}
+        # Waiting for a time of day? Then a bare "2" is a time.
+        asking = draft.get("asking") or ("slot" if draft.get("day") and not draft.get("slot") else None)
         u = understand(text, self.now().date(), reason=conv["reason_code"], city=conv["ndr"]["address"]["city"],
-                       address_draft=draft.get("action") == "address", asking=draft.get("asking"))
+                       address_draft=draft.get("action") == "address", asking=asking)
         if u.intent == "opt_out":
             return self._opt_out(conv)
         # 2. The desk has the chat: stay quiet.
         if conv["takeover"]:
             return
-        # 3. Answer in the language they just used.
-        language = detect_language(text)
+        # 3. Answer in the language they just used, or keep to the one they asked for.
+        asked = u.intent == "language" or u.language
+        keep = not asked and self._happened(conv, "language_chosen")
+        language = None if keep else u.language or detect_language(text)
         if language and language != conv["language"] and language in self.brand_rules(conv["brand"])["languages"]:
             self.store.update(conv["id"], language=language)
             conv["language"] = language
+        if asked:
+            self.store.add_event(conv, "language_chosen", {"language": conv["language"]})
         # 4. Only if the rules found nothing: ask the LLM, with masked text. Never when the
         #    message or the conversation is about an address.
         if (u.intent == "unknown" and self.llm and conv["reason_code"] != "ADDRESS_ISSUE"
@@ -184,13 +191,18 @@ class Agent:
     def _reopen(self, conv: dict, u: Understood, text: str) -> bool:
         """A message after the end. Returns True if the normal flow should carry on."""
         state = conv["state"]
+        if u.intent in FACTS:
+            if state != "closed":
+                self._send(conv, self._fact(conv, u.intent))
+            return False
         if state == "closed":  # ended after abuse: only carry on if they now want something
             return u.intent in ACTIONABLE
         if state == "needs_ops":
             if conv["ops_reason"] in RESUMABLE and (u.intent in ACTIONABLE or (u.yes and conv["draft"])):
                 return True
-            sent = [m["text"] for m in self.store.messages(conv["id"]) if m["direction"] == "out"]
-            if not sent or sent[-1] != say("handoff", conv["language"]):  # say it once, not every time
+            if u.intent == "language" and conv["ops_reason"] in ("unclear", "no_reply"):
+                return True  # the language was the problem
+            if not self._told_about_desk(conv):  # say it once, not every time
                 self._say(conv, "handoff")
             return False
         # resolved
@@ -199,6 +211,10 @@ class Agent:
             self._say(conv, "no_promise")
         elif u.intent == "human":
             self._to_ops(conv, "asked_for_human")
+        elif u.intent == "language":
+            self._say(conv, "language_ok")
+            if "reattempt" in written:
+                self._say_booking(conv, written["reattempt"])
         elif u.intent in ("reschedule", "address", "prepaid", "refuse"):
             booked = written.get("reattempt")
             if u.intent == "reschedule" and not booked and "rto" not in written:
@@ -218,15 +234,34 @@ class Agent:
             else:
                 self._say(conv, "offer_day")
         elif u.intent != "abuse":
-            if u.intent != "offtopic" and needs_an_answer(u, text):
-                self._to_ops(conv, "question_after_booking")  # we have no answer for it, a person might
+            if u.intent == "confused" or (u.intent != "offtopic" and needs_an_answer(u, text)):
+                self._to_ops(conv, "question_after_booking", written.get("reattempt"))  # a person may know
             else:
                 self._goodbye(conv)
         return False
 
-    def _say_booking(self, conv: dict, booked: dict) -> None:
+    def _say_booking(self, conv: dict, booked: dict, key: str = "done_reattempt") -> None:
         when = say_day(dt.date.fromisoformat(booked["date"]), conv["language"], self.now().date(), booked["slot"])
-        self._say(conv, "done_reattempt", when=when)
+        self._say(conv, key, when=when)
+
+    def _told_about_desk(self, conv: dict) -> bool:
+        """Since the chat went to the desk, have we said so in the language they use now?"""
+        since = max(e["created_at"] for e in self.store.events(conv["id"]) if e["kind"] == "handed_to_desk")
+        known = [say(key, conv["language"]) for key in ("handoff", "cannot_answer")]
+        return any(m["text"] in known and m["created_at"] >= since for m in self.store.messages(conv["id"]))
+
+    def _fact(self, conv: dict, question: str) -> str:
+        """"399 ah?", "which order?": answered from the order, in the state it is in now."""
+        ndr, lang = conv["ndr"], conv["language"]
+        if question == "item":
+            items = ", ".join(i["name"] for i in ndr.get("items") or []) or "parcel"
+            return say("which_item", lang, brand=conv["brand"], item=items)
+        done = {w["action"] for w in self.store.writes(conv["id"]) if w["status"] == "confirmed"}
+        key = "amount_return" if "rto" in done else "amount_online" if "prepaid" in done else "amount_cash"
+        return say(key, lang, amount=ndr.get("cod_amount"))
+
+    def _happened(self, conv: dict, kind: str) -> bool:
+        return any(e["kind"] == kind for e in self.store.events(conv["id"]))
 
     def _goodbye(self, conv: dict) -> None:
         """Say goodbye once per chat. After that "okay" and "thanks" need no answer."""
@@ -248,13 +283,21 @@ class Agent:
             return self._say(conv, "close", desk=self.config.desk_contact)
         if u.intent == "human":
             return self._to_ops(conv, "asked_for_human")
-        if u.intent == "unknown":
+        if u.intent == "language":  # same question again, now in their language
+            message = say("language_ok", conv["language"]) + " " + self._question(conv, draft)
+            return self._wait(conv, draft, message, ready=self._is_complete(conv, draft))
+        if u.intent == "confused" and not self._happened(conv, "explained"):  # explain once, then treat it as unclear
+            self.store.add_event(conv, "explained")
+            return self._send(conv, say("explain", conv["language"], brand=conv["brand"]) + "\n\n" + self._question(conv, draft))
+        if u.intent in ("unknown", "confused"):
             if conv["unclear_count"] >= 1:
                 return self._to_ops(conv, "unclear")
             self.store.update(conv["id"], unclear_count=1)
             return self._send(conv, say("clarify", conv["language"]) + " " + self._question(conv, draft))
         if u.intent == "who":  # sounds friendly, but never pretends to be a person
             return self._send(conv, say("who_am_i", conv["language"], brand=conv["brand"]) + "\n\n" + self._question(conv, draft))
+        if u.intent in FACTS:
+            return self._send(conv, self._fact(conv, u.intent) + " " + self._question(conv, draft))
         if u.intent == "offtopic":
             return self._send(conv, say("offtopic", conv["language"], brand=conv["brand"]) + " " + self._question(conv, draft))
         if u.money:
@@ -558,10 +601,12 @@ class Agent:
         now = self.clock()
         self.store.update(conv["id"], last_bot_at=now, first_contact_at=self.store.get(conv["id"])["first_contact_at"] or now)
 
-    def _to_ops(self, conv: dict, reason: str) -> None:
+    def _to_ops(self, conv: dict, reason: str, booked: dict | None = None) -> None:
         self.store.update(conv["id"], state="needs_ops", ops_reason=reason)
         self.store.add_event(conv, "handed_to_desk", {"reason": reason})
-        self._say(conv, "handoff")
+        self._say(conv, "cannot_answer" if reason == "question_after_booking" else "handoff")
+        if booked:  # the question doesn't touch the booking, so say it's safe
+            self._say_booking(conv, booked, "still_booked")
 
     # ---- no reply: one reminder, then the desk --------------------------------------------------------------------
 

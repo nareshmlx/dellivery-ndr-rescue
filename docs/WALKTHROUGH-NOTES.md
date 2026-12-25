@@ -156,3 +156,38 @@ Tone, languages and allowed actions per brand. If a brand doesn't allow an actio
 1. *"So how accurate is it on real customers?"* About 92% on chats it had not seen, and I wrote those myself, so real customers could be lower. The 300 samples score 100%, but they come from templates.
 2. *"What limits the damage when it misunderstands?"* The read-back. The customer sees the exact day or "send it back" before anything is written, and has to say yes.
 3. *"What if the app crashes in the middle of a booking?"* I killed it while the TMS was answering. After the restart it read the shipment, saw the booking and told the customer. One booking, not two.
+
+## Asking for a language, and "what?" (`understand.py`, `agent.py`)
+
+**What changed.** A customer typed "what?" and then "tamil", and the chat went to the desk. Now "tamil", "hindi mein baat karo" or "reply in English" switches the chat, repeats the last question in that language and stays in it. "What?" or "samajh nahi aaya" gets a short explanation once; after that it counts as unclear.
+
+**Questions**
+1. *"How is this different from detecting the language?"* Normally the bot answers in the language of the latest message. Once a customer asks for a language, that choice wins, even if they type "tomorrow evening" in English. The choice is a `language_chosen` event in the timeline, so the desk sees it too.
+2. *"Could 'Tamil Nadu' in an address switch the language?"* No. State names are left out, and inside an address message the language rule isn't used.
+3. *"What about 'don't message me in Hindi'?"* It used to count as STOP, which would have blocked the customer for good. Now it only changes the language. "Don't message me" is still a STOP.
+
+## Hindi and Tamil typed in English letters (`words.py`, `test_spellings.py`)
+
+**What changed.** The bot knew "madhiyam" (afternoon) but not "mathiyam". There is no fixed spelling, so `words.py` now has patterns that cover the usual variants, and `fix_spelling()` repairs typos such as "mornig", but only in days and slots. Of 226 everyday spellings, 84 worked before. On 122 new ones tried after the fix, 108 worked (89%); the misses were then fixed.
+
+**Questions**
+1. *"Why repair typos only in days and slots?"* Those are read back before anything is booked, so a bad guess is caught. Guessing at "stop" or "return" is riskier.
+2. *"What was the worst miss?"* "mat bhejo" (don't send it) was read as "I want it", and "message vendam" (don't message me) as a return. Both are now tests.
+
+**Clock times.** "2 maniku", "do baje", "2:30 pm" and "18:00" now pick a slot: before 12 is the morning, 12 to 4 the afternoon, later the evening. The TMS only accepts the three slots, so the read-back says "afternoon", not "2 pm", and nobody is promised an exact time. A bare "2" counts as a time only right after the bot asks for one; anywhere else it could be a house number.
+
+## Simple questions, and questions we can't answer (`agent.py`)
+
+**What changed.** "399 ah?" after a booking went to the desk, although the order holds the answer. Now "how much?" and "which order?" are answered from the order, before or after the booking. The answer depends on what was done: cash, payment link, or nothing to pay for a return. For any other question after a booking the bot says it can't answer, that the team will contact them in this chat, and that the delivery is still booked. Then it stays quiet.
+
+**Questions**
+1. *"Could a question about the price count as a yes?"* No. It gets an answer and the same read-back again; nothing is written.
+2. *"Why doesn't it say when the team will reply?"* We don't know, so it doesn't promise. The console shows the chat as "Needs the desk".
+
+## Everyday language (`templates.py`, `words.py`)
+
+**What changed.** The Hindi and Tamil replies were correct but bookish. They now read like a text message and use the English words people use anyway: "புக் பண்ணிடவா?", "कैश रेडी रखिएगा", "மெசேஜ்". Customers answer in the same style, so the word lists learned spoken Hindi and Tamil too: 81 of 123 phrases worked before, and 59 of 61 new ones after.
+
+**Questions**
+1. *"What did you find while testing that?"* "रिटर्न कर दो" (return it) was read as a yes because of "कर दो" (do it), so it could have confirmed a delivery. "Do it" is now a yes only when nothing else is in the message.
+2. *"Has a native speaker checked the wording?"* Say honestly who checked it. The tests check the meaning, not whether it sounds natural.
