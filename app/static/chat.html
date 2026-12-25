@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- The customer's side: a WhatsApp-style chat. Polls for new messages every 2 seconds. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dellivery chat</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #e9e4dc; color: #1b1f1d;
+         font: 16px/1.45 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
+  header { background: #14533f; color: #fff; padding: 12px 16px; }
+  header b { display: block; } header span { font-size: 13px; opacity: .85; }
+  main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px;
+         width: 100%; max-width: 720px; margin: 0 auto; }
+  .bubble { max-width: 82%; padding: 8px 12px; border-radius: 12px; background: #fff; align-self: flex-start;
+            overflow-wrap: anywhere; white-space: pre-wrap; }
+  .bubble.mine { background: #d3f3c6; align-self: flex-end; }
+  .bubble time { display: block; font-size: 11px; color: #5d6b64; text-align: right; }
+  form { display: flex; gap: 8px; padding: 12px; background: #f4f1ec; }
+  form > * { font: inherit; } form div { display: flex; gap: 8px; width: 100%; max-width: 720px; margin: 0 auto; }
+  input { flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid #b9bfb9; border-radius: 22px; font: inherit; }
+  button { padding: 0 20px; border: 0; border-radius: 22px; background: #14533f; color: #fff; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .55; }
+  #status { text-align: center; font-size: 13px; color: #5d6b64; min-height: 20px; }
+</style>
+</head>
+<body>
+<header><b>Dellivery</b><span id="brand"></span></header>
+<main id="messages" aria-live="polite"></main>
+<div id="status"></div>
+<form id="form"><div><input id="text" aria-label="Message" placeholder="Type a message" autocomplete="off" maxlength="2000"><button>Send</button></div></form>
+<script>
+const api = `/api/chat/${location.pathname.split("/")[2]}/messages`;
+const box = document.getElementById("messages"), input = document.getElementById("text"), status = document.getElementById("status");
+let shown = 0, sending = false;
+
+function show(data) {
+  document.getElementById("brand").textContent = `About your ${data.brand} order`;
+  for (const m of data.messages.filter(m => m.id > shown)) {
+    const bubble = document.createElement("div"), time = document.createElement("time");
+    bubble.className = m.mine ? "bubble mine" : "bubble";
+    bubble.textContent = m.text;  // textContent, never innerHTML: a message can't inject code
+    time.textContent = new Date(m.at * 1000).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
+    bubble.append(time);
+    box.append(bubble);
+    shown = m.id;
+    box.scrollTop = box.scrollHeight;
+  }
+}
+async function call(options) {
+  const reply = await fetch(api, options);
+  if (!reply.ok) throw new Error(reply.status === 404 ? "This chat link is not valid." : "Something went wrong. Please try again.");
+  show(await reply.json());
+}
+async function refresh() {
+  if (sending) return;
+  try { await call(); status.textContent = ""; } catch (e) { status.textContent = e.message; }
+}
+document.getElementById("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text || sending) return;
+  sending = true; event.submitter && (event.submitter.disabled = true); status.textContent = "Sending…";
+  try {
+    await call({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+    input.value = ""; status.textContent = "";
+  } catch (e) { status.textContent = e.message; }
+  sending = false; event.submitter && (event.submitter.disabled = false); input.focus();
+});
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

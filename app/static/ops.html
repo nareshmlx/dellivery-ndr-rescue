@@ -1,0 +1,164 @@
+<!doctype html>
+<!-- The NDR desk's screen: metrics, a live list with filters, and one conversation with its timeline. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDR desk</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f4f2; color: #1c211e; font: 14px/1.45 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 12px 20px; background: #17362b; color: #fff; }
+  h1 { font-size: 18px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; }
+  button, select, input { font: inherit; padding: 6px 10px; border: 1px solid #b8c0ba; border-radius: 6px; background: #fff; color: #1c211e; }
+  button { cursor: pointer; } button.main { background: #1e6b4e; border-color: #1e6b4e; color: #fff; }
+  :focus-visible { outline: 2px solid #d98a1f; outline-offset: 1px; }
+  #metrics { display: flex; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8dcd8; }
+  #metrics div { flex: 0 1 150px; padding: 10px 14px 10px 20px; } #metrics b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; } #metrics span { color: #566059; font-size: 12px; }
+  #layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 16px; padding: 16px 20px; align-items: start; }
+  @media (max-width: 1000px) { #layout { grid-template-columns: minmax(0, 1fr); } }
+  section { background: #fff; border: 1px solid #d8dcd8; border-radius: 8px; padding: 14px; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 600; color: #566059; font-size: 12px; }
+  th, td { padding: 7px 6px; border-bottom: 1px solid #eaedea; white-space: nowrap; }
+  tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.open { background: #eef5f0; }
+  .state { padding: 2px 8px; border-radius: 10px; background: #e8ebe8; font-size: 12px; }
+  .needs_ops { background: #fbe3c4; color: #6d3d00; } .resolved { background: #d2ecdc; color: #0f4a31; }
+  .human { background: #d9e4fa; color: #1d3c78; } .opted_out, .closed { background: #eddcdc; color: #6b2323; }
+  #messages { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; padding: 10px; background: #f3f4f2; border-radius: 6px; }
+  .msg { max-width: 85%; padding: 6px 10px; border-radius: 8px; background: #fff; align-self: flex-end; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .msg.in { align-self: flex-start; background: #dcefd3; } .msg.desk { background: #d9e4fa; } .msg small { display: block; color: #566059; }
+  ol { list-style: none; margin: 0; padding: 0; } li { padding: 5px 0; border-bottom: 1px solid #eaedea; overflow-wrap: anywhere; } li small { color: #566059; margin-right: 8px; }
+  h3 { font-size: 13px; margin: 16px 0 4px; } #error { color: #9c2a1c; min-height: 20px; } .muted { color: #566059; }
+  #reply { display: flex; gap: 8px; margin-top: 8px; } #reply input { flex: 1; min-width: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dellivery NDR desk</h1>
+  <form id="demo" class="row" style="margin:0">
+    <label>Start a demo: <select name="reason_code">
+      <option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option>
+      <option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option>
+      <option value="CUSTOMER_REFUSED">Refused</option></select></label>
+    <select name="language" aria-label="Language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+    <input name="awb" placeholder="or an existing AWB" aria-label="AWB">
+    <button>Start</button>
+  </form>
+</header>
+<div id="metrics"></div>
+<div id="layout">
+  <section>
+    <div class="row" id="filters">
+      <select name="state" aria-label="State"><option value="">All states</option><option value="needs_ops">Needs the desk</option><option value="human">Desk has it</option>
+        <option value="awaiting_reply">Waiting for customer</option><option value="draft_pending">Waiting for a yes</option><option value="resolved">Resolved</option>
+        <option value="closed">Closed</option><option value="opted_out">Opted out</option></select>
+      <select name="reason" aria-label="Reason"><option value="">All reasons</option><option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option>
+        <option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused</option></select>
+      <select name="brand" aria-label="Brand"><option value="">All brands</option></select>
+      <select name="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+      <input name="awb" placeholder="Search AWB" aria-label="Search AWB">
+    </div>
+    <div class="scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Language</th><th>State</th><th>Outcome</th><th>Active</th></tr></thead><tbody id="list"></tbody></table></div>
+    <p class="muted" id="empty"></p>
+  </section>
+  <section id="detail"><p class="muted">Pick a conversation to see its messages, TMS writes and timeline.</p></section>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const REASONS = {CUSTOMER_NOT_REACHABLE: "Not reachable", ADDRESS_ISSUE: "Address issue", FUTURE_DELIVERY_REQUESTED: "Asked for later", COD_NOT_READY: "Cash not ready", CUSTOMER_REFUSED: "Refused"};
+const STATES = {awaiting_reply: "Waiting for customer", draft_pending: "Waiting for a yes", resolved: "Resolved", closed: "Closed", opted_out: "Opted out", needs_ops: "Needs the desk", human: "Desk has it"};
+const LANGS = {en: "English", hinglish: "Hinglish", hi: "Hindi", ta: "Tamil"};
+const OUTCOMES = {reattempt: "New slot", address: "Address fixed", prepaid: "Prepaid", rto: "Return"};
+let openId = location.hash.slice(1) || null, lastDetail = "";
+
+// Builds an element. Text always goes in as text, so nothing a customer types can run as code.
+function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
+const when = t => t ? new Date(t * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : "";
+const shortTime = t => { const day = d => d.toLocaleDateString("en-IN", {day: "numeric", month: "short", timeZone: "Asia/Kolkata"}), then = new Date(t * 1000);
+  return day(then) === day(new Date()) ? then.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : day(then); };
+const minutes = m => m == null ? "–" : m < 120 ? `${m} min` : `${(m / 60).toFixed(1)} h`;
+const words = s => s.replaceAll("_", " ");
+
+async function api(path, body) {
+  const reply = await fetch("/api/ops" + path, body && {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await reply.json();
+  if (!reply.ok) throw new Error(data.error);
+  return data;
+}
+function showMetrics(m) {
+  const rupees = v => v == null ? "–" : `₹${v.toFixed(2)}`;
+  $("metrics").replaceChildren(...[
+    [m.contacted, "contacted"], [m.replied, "replied"], [m.resolved, "resolved"], [m.rescued_pct == null ? "–" : m.rescued_pct + "%", `rescued (${m.rescued})`],
+    [m.needs_ops, "need the desk"], [minutes(m.median_resolve_min), "median time to resolve"], [minutes(m.median_first_contact_min), "median attempt to first message"],
+    [m.contacted_in_30_min_pct == null ? "–" : m.contacted_in_30_min_pct + "%", "contacted within 30 min"], [m.opt_outs, "opt-outs"], [m.takeovers, "takeovers"],
+    [m.failed_writes, "failed TMS writes"], [rupees(m.llm_cost_inr), `LLM cost (${m.llm_calls} calls)`], [rupees(m.cost_per_rescue_inr), "LLM cost per rescue"],
+  ].map(([value, label]) => { const d = el("div"); d.append(el("b", value), el("span", label)); return d; }));
+}
+async function refreshList() {
+  const query = new URLSearchParams([...$("filters").querySelectorAll("select, input")].map(f => [f.name, f.value.trim()]).filter(([, v]) => v));
+  const data = await api("/conversations?" + query);
+  showMetrics(data.metrics);
+  const brand = $("filters").querySelector("[name=brand]"), known = [...brand.options].map(o => o.value);
+  data.brands.filter(b => !known.includes(b)).forEach(b => brand.append(new Option(b, b)));
+  $("list").replaceChildren(...data.conversations.map(c => {
+    const row = el("tr", null, c.id === openId ? "open" : ""), state = el("td");
+    state.append(el("span", STATES[c.state] || c.state, "state " + c.state));
+    row.append(el("td", c.awb), el("td", c.brand), el("td", REASONS[c.reason_code] || c.reason_code), el("td", LANGS[c.language] || c.language), state,
+               el("td", OUTCOMES[c.outcome] || (c.ops_reason ? words(c.ops_reason) : "")), el("td", shortTime(c.active_at)));
+    row.tabIndex = 0;
+    row.onclick = () => open(c.id); row.onkeydown = e => { if (e.key === "Enter") open(c.id); };
+    return row;
+  }));
+  $("empty").textContent = data.conversations.length ? "" : "No conversations match.";
+}
+function open(id) { openId = id; location.hash = id; lastDetail = ""; refresh(); }
+
+async function refreshDetail() {
+  if (!openId) return;
+  const data = await api("/conversations/" + openId), text = JSON.stringify(data);
+  if (text === lastDetail) return;  // nothing new: don't redraw while someone is typing
+  lastDetail = text;
+  const c = data.conversation, box = $("detail"), typed = $("replyText") ? $("replyText").value : "";
+  const top = el("div", null, "row"), link = el("a", "Open the customer's chat");
+  link.href = "/chat/" + c.id; link.target = "_blank";
+  const action = el("button", c.takeover ? "Hand back to the bot" : "Take over", c.takeover ? "" : "main");
+  action.onclick = () => act(`/conversations/${c.id}/${c.takeover ? "handback" : "takeover"}`, {});
+  if (c.state !== "opted_out") top.append(action);
+  top.append(el("span", STATES[c.state] || c.state, "state " + c.state), link);
+  const address = c.ndr.address, messages = el("div"); messages.id = "messages";
+  data.messages.forEach(m => { const d = el("div", m.text, "msg " + m.direction); d.append(el("small", `${{in: "Customer", out: "Bot", desk: "Desk"}[m.direction]}, ${when(m.created_at)}`)); messages.append(d); });
+  box.replaceChildren(el("h2", `${c.awb}, ${c.brand}`), top,
+    el("p", `${c.ndr.customer.name}, ${c.ndr.customer.phone}. ${address.line1}, ${address.city} ${address.pincode}. Courier: ${c.ndr.courier_remark}. COD ₹${c.ndr.cod_amount}.`, "muted"), messages);
+  if (c.takeover) {
+    const form = el("form"), input = el("input"); form.id = "reply"; input.id = "replyText"; input.value = typed; input.placeholder = "Reply as the desk"; input.setAttribute("aria-label", "Reply as the desk");
+    form.append(input, el("button", "Send", "main"));
+    form.onsubmit = async e => { e.preventDefault(); if (input.value.trim() && await act(`/conversations/${c.id}/message`, {text: input.value})) $("replyText").value = ""; };
+    box.append(form);
+  }
+  const error = el("div"); error.id = "error"; error.setAttribute("role", "alert");
+  const writes = el("ol"), events = el("ol");
+  data.writes.forEach(w => writes.append(el("li", `${OUTCOMES[w.action] || words(w.action)}: ${w.status}${w.tries ? `, ${w.tries} ${w.tries === 1 ? "try" : "tries"}` : ""}${w.error ? `. ${w.error}` : ""}`)));
+  data.events.forEach(e => { const li = el("li"), detail = Object.entries(e.detail || {}).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", "); li.append(el("small", when(e.created_at)), words(e.kind) + (detail ? ` (${detail})` : "")); events.append(li); });
+  box.append(error, el("h3", "TMS writes"), data.writes.length ? writes : el("p", "None yet.", "muted"), el("h3", "Timeline"), events);
+  messages.scrollTop = messages.scrollHeight;
+}
+async function act(path, body) {
+  try { await api(path, body); await refresh(); return true; }
+  catch (e) { if ($("error")) $("error").textContent = e.message; return false; }
+}
+async function refresh() { try { await Promise.all([refreshList(), refreshDetail()]); } catch (e) { $("empty").textContent = e.message; } }
+$("filters").addEventListener("input", refresh);
+$("demo").addEventListener("submit", async e => {
+  e.preventDefault();
+  const button = e.target.querySelector("button"), data = Object.fromEntries(new FormData(e.target));
+  if (!data.awb.trim()) delete data.awb;
+  button.disabled = true;
+  try { open((await api("/start", data)).conversation_id); } catch (err) { $("empty").textContent = err.message; }
+  button.disabled = false;
+});
+refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>
