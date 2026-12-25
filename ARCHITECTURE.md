@@ -55,7 +55,7 @@ Tested with 25% errors and 35% lost responses, and with the TMS's own dedupe swi
 ## Personal data
 
 - The LLM gets a masked message only: name, address, phone, pincode and email are replaced. Messages that look like an address, and all address conversations, never go to it.
-- Our logs never include message text. A filter also masks long numbers and API keys.
+- Our logs show every step (web requests, TMS calls, what the bot understood, state changes, writes) but never message text. A filter also masks long numbers and API keys. They go to the screen and to a file next to the database, 5 MB each, last 5 kept.
 - Opt-outs are stored as a hash of the phone number and checked before every send.
 - The TMS key given to the eval hook is stored in the database, because later writes need it. It is never logged or shown. In production it would go in a secret store.
 

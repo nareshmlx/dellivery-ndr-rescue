@@ -9,14 +9,17 @@ logging message text at all.
 from __future__ import annotations
 
 import logging
+import logging.handlers
 import re
 import unicodedata
+from pathlib import Path
 
 # 98765 43210, +91-9876543210, 09876543210
 PHONE = re.compile(r"(?<![\w])(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 PIN = re.compile(r"(?<!\w)\d{3}\s?\d{2,3}(?!\d)")
 EMAIL = re.compile(r"\S+@\S+")
 API_KEY = re.compile(r"\b(?:tms|sk|gsk)[-_][\w-]{8,}")
+CONVERSATION_ID = re.compile(r"(?<!\w)([0-9a-f]{32})(?!\w)")
 LONG_NUMBER = re.compile(r"(?<!\w)\d{7,}(?!\d)")  # any other long number: could be a phone or a card
 # "my name is Asha", "mera naam Asha hai", "मेरा नाम आशा है", "என் பெயர் ஆஷா"
 SAID_NAME = re.compile(r"(my name is|mera naam|naam|मेरा नाम|என் பெயர்)\s+\S+", re.I)
@@ -57,12 +60,29 @@ class MaskingFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         text = API_KEY.sub(lambda m: "****" + m.group(0)[-4:], record.getMessage())
-        record.msg, record.args = mask_numbers(text), ()
+        # Conversation ids are random and we need them to follow one chat, so they stay as they are.
+        parts = CONVERSATION_ID.split(text)
+        record.msg = "".join(part if i % 2 else mask_numbers(part) for i, part in enumerate(parts))
+        record.args = ()
         return True
 
 
-def setup_logging() -> None:
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    handler.addFilter(MaskingFilter())
-    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+def setup_logging(config) -> None:
+    """Every line goes to the screen (hosts show this) and to a file we can read later.
+
+    The file is kept small: at 5 MB it becomes app.log.1, and only the last 5 are kept.
+    """
+    path = Path(config.log_file) if config.log_file else Path(config.db_path).with_name("app.log")
+    handlers, problem = [logging.StreamHandler()], None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.handlers.RotatingFileHandler(path, maxBytes=5_000_000, backupCount=5, encoding="utf-8"))
+    except OSError as e:  # a full or read-only disk must not stop the app
+        problem = e
+    for handler in handlers:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        handler.addFilter(MaskingFilter())
+    level = config.log_level.upper()
+    logging.basicConfig(level=level if level in ("DEBUG", "INFO", "WARNING", "ERROR") else "INFO", handlers=handlers, force=True)
+    if problem:
+        logging.getLogger("server").warning("no log file, screen only: %s", problem)

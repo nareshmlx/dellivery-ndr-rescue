@@ -12,11 +12,16 @@ Times are stored as Unix seconds (UTC) and shown in IST by the pages.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
+
+log = logging.getLogger("chat")
+# Only these parts of an event go to the log. The rest can hold an address or free text.
+SAFE_DETAILS = ("reason", "attempt", "intent", "action", "outcome", "status", "try", "tries", "served", "why")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -104,6 +109,8 @@ class Store:
     def update(self, conv_id: str, **fields) -> None:
         self.run(f"UPDATE conversations SET {','.join(f'{f} = ?' for f in fields)} WHERE id = ?",
                  [*(_value(v) for v in fields.values()), conv_id])
+        if "state" in fields:
+            log.info("state=%s conv=%s", fields["state"], conv_id)
 
     def latest_for_ndr(self, tenant: str, ndr_id: str) -> dict | None:
         return self.one("SELECT * FROM conversations WHERE tenant = ? AND ndr_id = ? "
@@ -112,6 +119,7 @@ class Store:
     def add_message(self, conv_id: str, direction: str, text: str) -> None:
         self._insert("messages", {"conversation_id": conv_id, "direction": direction,
                                   "text": text, "created_at": self.clock()})
+        log.info("message %s, %d characters, conv=%s", direction, len(text), conv_id)  # never the text itself
 
     def messages(self, conv_id: str) -> list:
         return self.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id", [conv_id])
@@ -122,6 +130,9 @@ class Store:
         self._insert("timeline_events", {"conversation_id": conv["id"], "awb": conv["awb"],
                                          "kind": kind, "detail": detail or {},
                                          "created_at": self.clock()})
+        safe = " ".join(f"{k}={v}" for k, v in (detail or {}).items() if k in SAFE_DETAILS)
+        level = logging.WARNING if kind in ("write_failed", "write_rejected", "message_blocked") else logging.INFO
+        log.log(level, "event=%s %s awb=%s conv=%s", kind, safe or "-", conv["awb"], conv["id"])
 
     def events(self, conv_id: str) -> list:
         return self.query("SELECT * FROM timeline_events WHERE conversation_id = ? ORDER BY id",

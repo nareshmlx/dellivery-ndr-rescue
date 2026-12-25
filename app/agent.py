@@ -174,6 +174,8 @@ class Agent:
             self.store.add_event(conv, "llm_used", {"intent": u.intent})
             if u.intent == "opt_out":
                 return self._opt_out(conv)
+        log.info("understood intent=%s day=%s slot=%s address=%s language=%s conv=%s", u.intent, u.day, u.slot,
+                 "yes" if u.address else "no", conv["language"], conv["id"])
         # 5. Conversations that are already finished.
         if conv["state"] not in OPEN_STATES and not self._reopen(conv, u, text):
             return

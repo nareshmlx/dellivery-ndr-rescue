@@ -139,3 +139,11 @@ Tone, languages and allowed actions per brand. If a brand doesn't allow an actio
 2. *"Why keep the date next to 'tomorrow'?"* A customer may read the message after midnight. The date removes the doubt.
 3. *"Is the typing pause slowing the tests or the eval hooks?"* No. It is only in the chat page. The hooks answer as soon as the write is done.
 4. *"How does a chat end?"* The bot says goodbye once. After that, "okay" and "thanks" get no reply. "When will it come?" repeats the booking. A question the bot can't answer goes to the desk as `question_after_booking`, so nobody is ignored. STOP still works at any time.
+
+## Logging (`masking.py`, `storage.py`)
+
+**What it does.** Writes one line per step: web request, TMS call with its time, what the bot understood, every state change and every timeline event. Most of it comes from three places everything already passes through (`Store.add_event`, `Store.update`, `TMSClient._send_once`), so a new feature is logged without extra work.
+
+**Questions**
+1. *"A customer says the wrong day was booked. How do you find out why?"* Search the log for the AWB, take the chat id from there, and search for that. It shows what the bot understood, the read-back, the yes and the TMS answer. The words themselves are in the desk screen.
+2. *"Is there personal data in the logs?"* No message text at all. Only a fixed list of event fields is logged, and a filter masks numbers and keys as a second safety net. A test plays an address chat and checks the file.

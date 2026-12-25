@@ -47,6 +47,7 @@ All settings are environment variables; [.env.example](.env.example) lists every
 | `EVAL_HOOKS_ENABLED` | `true` turns on `/api/eval/*`; otherwise those paths answer 404 |
 | `TMS_API_KEY` | Our sandbox key, for the poller and the demo form. Without it the poller is off |
 | `DB_PATH` | The SQLite file. On a host, put it on a persistent disk |
+| `LOG_LEVEL`, `LOG_FILE` | `INFO` by default. The file is `app.log` next to the database unless you set another |
 | `OPS_PASSWORD` | Password for `/ops` (any user name). Empty means no login |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Optional LLM fallback: `openai` (any compatible API) or `anthropic` |
 | `LLM_PRICE_IN_PER_M`, `LLM_PRICE_OUT_PER_M` | The model's price, in dollars per million tokens. Without it, cost shows as 0 |
@@ -74,3 +75,16 @@ Optional: register the webhook, so new NDRs are picked up sooner. Polling works 
 curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/webhooks -H "Authorization: Bearer $TMS_API_KEY" \
   -H 'Content-Type: application/json' -d '{"url":"https://YOUR-APP/api/webhooks/tms"}'
 ```
+
+## Reading the logs
+
+Every step goes to the screen (Railway and Render show it under Logs) and to `data/app.log`.
+
+```
+tail -f data/app.log                      # watch it live
+grep "DLVS1234" data/app.log              # everything that happened to one shipment
+grep "conv=<chat id>" data/app.log        # one chat; the id is in the /chat/ link
+grep -E "WARNING|ERROR" data/app.log      # only problems
+```
+
+The logs never hold message text, names, phone numbers, addresses or keys. To read what was said, open the chat in `/ops`.

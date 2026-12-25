@@ -192,7 +192,9 @@ class TMSClient:
         if idem_key:
             headers["Idempotency-Key"] = idem_key
         self.bucket.acquire()  # never more than our share of 30/min
+        started = time.monotonic()
         status, resp_headers, resp_body = self.transport(method, url, headers, raw, self.timeout)
+        log.info("%s %s page=%s -> %d in %.2fs", method, path, (params or {}).get("page", "-"), status, time.monotonic() - started)
         try:
             data = json.loads(resp_body) if resp_body else None
         except ValueError:

@@ -43,12 +43,14 @@ class LLM:
         try:
             answer, tokens_in, tokens_out = self._call(prompt)
         except Exception as e:  # network, bad key, odd response: carry on without the LLM
-            log.warning("LLM call failed: %s", type(e).__name__)
+            log.warning("LLM call failed: %s, conv=%s", type(e).__name__, conv_id)
             return Understood("unknown")
         c = self.config
         cost = (tokens_in * c.llm_price_in_per_m + tokens_out * c.llm_price_out_per_m) / 1e6 * c.usd_inr
         self.store.add_llm_call(conv_id, c.llm_model, tokens_in, tokens_out, cost)
-        return read_answer(answer, today)
+        result = read_answer(answer, today)
+        log.info("%s said intent=%s, tokens in=%d out=%d, cost Rs %.4f, conv=%s", c.llm_model, result.intent, tokens_in, tokens_out, cost, conv_id)
+        return result
 
     def _call(self, prompt: str):
         """Send one request. Returns (answer text, input tokens, output tokens)."""

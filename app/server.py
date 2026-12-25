@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import re
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -202,11 +203,23 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("POST")
 
     def _handle(self, method: str) -> None:
+        started, self.status, self.why = time.monotonic(), 0, ""
+        try:
+            self._answer(method)
+        finally:
+            path = urlparse(self.path).path[:200]
+            # The open pages ask for news every few seconds. Those lines would bury the rest.
+            routine = method == "GET" and self.status == 200 and path.startswith(("/api/", "/health"))
+            level = logging.DEBUG if routine else logging.WARNING if self.status >= 400 else logging.INFO
+            log.log(level, "%s %s -> %s in %.2fs %s", method, path, self.status or "caller hung up", time.monotonic() - started, self.why)
+
+    def _answer(self, method: str) -> None:
         try:
             body = self._read_body() if method == "POST" else {}  # always read it, or keep-alive breaks
             url = urlparse(self.path)
             path = url.path.rstrip("/") or "/"
             if path.startswith(("/ops", "/api/ops")) and not self._logged_in():
+                self.why = "login needed"
                 return self._reply(401, b'{"error":"login needed"}', "application/json",
                                    {"WWW-Authenticate": 'Basic realm="NDR desk"'})
             if method == "GET" and path == "/":
@@ -266,9 +279,12 @@ class Handler(BaseHTTPRequestHandler):
         return hmac.compare_digest(given.partition(":")[2].encode(), password.encode())
 
     def _json(self, status: int, data) -> None:
+        if status >= 400:
+            self.why = data["error"]
         self._reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
     def _reply(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+        self.status = status
         self.send_response(status)
         for name, value in {"Content-Type": content_type, "Content-Length": str(len(body)), "Cache-Control": "no-store",
                             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", **(headers or {})}.items():
@@ -276,8 +292,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, fmt, *args):  # through our masked logger instead of stderr
-        log.info("%s %s", self.command, fmt % args)
+    def log_request(self, code="-", size="-"):
+        pass  # _handle writes its own line, with the time taken
+
+    def log_message(self, fmt, *args):  # broken requests: through our masked logger instead of stderr
+        log.warning("bad request: %s", fmt % args)
 
 
 def make_server(app: App, port: int, host: str = "0.0.0.0") -> ThreadingHTTPServer:
@@ -288,8 +307,9 @@ def make_server(app: App, port: int, host: str = "0.0.0.0") -> ThreadingHTTPServ
 
 
 def main() -> None:
-    setup_logging()
     config = load_config()
+    setup_logging(config)
+    log.info("starting: database %s, LLM %s, console password %s", config.db_path, config.llm_provider, "set" if config.ops_password else "NOT set")
     app = App(config)
     start_background(app.agent, app.poller, config)
     log.info("listening on port %d, eval hooks %s", config.port, "on" if config.eval_hooks_enabled else "off")

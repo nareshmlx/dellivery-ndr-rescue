@@ -7,6 +7,8 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.sqlite3
+*.log
+*.log.*
 .venv/
 venv/
 .DS_Store

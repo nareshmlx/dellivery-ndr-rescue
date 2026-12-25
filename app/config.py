@@ -35,6 +35,8 @@ class Config:
     poll_max_new_per_cycle: int = 20
     poll_backlog_limit: int = 200
     ops_password: str = ""
+    log_level: str = "INFO"  # DEBUG also shows the pages' own refresh calls
+    log_file: str = ""  # empty: app.log next to the database
     desk_contact: str = "Dellivery NDR desk, 1800-000-0000"
 
 

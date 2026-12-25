@@ -77,8 +77,8 @@ class Poller:
         while True:
             try:
                 started = self.poll_once()
-                if started:
-                    log.info("poller started %d conversations", started)
+                log.info("poll done: %d new conversations, next page %s", started,
+                         self.store.get_kv(f"poll_page:{tenant_of(self.config.tms_api_key)}", "1"))
             except Exception:  # the TMS being down must not kill the loop
                 log.warning("poll failed: %s", traceback.format_exc(limit=1))
             self.wake.clear()
@@ -101,8 +101,10 @@ def reminder_loop(agent, every_seconds: float = 10) -> None:
 
 
 def start_background(agent, poller, config) -> None:
+    log.info("reminder loop on: remind after %g min, desk after %g more", config.reminder_after_minutes, config.handoff_after_minutes)
     threading.Thread(target=reminder_loop, args=(agent,), daemon=True, name="reminders").start()
     if config.tms_api_key:
+        log.info("poller on: every %g seconds", config.poll_interval_seconds)
         threading.Thread(target=poller.run, daemon=True, name="poller").start()
     else:
         log.info("TMS_API_KEY is not set: poller is off")

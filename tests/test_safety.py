@@ -3,14 +3,17 @@
 import io
 import json
 import logging
+import tempfile
 import unittest
+from pathlib import Path
 
 from app import templates
 from app.config import Config
 from app.llm import LLM, read_answer
-from app.masking import MaskingFilter, mask_for_llm
+from app.config import Config
+from app.masking import MaskingFilter, mask_for_llm, setup_logging
 from app.storage import Store
-from tests.helpers import World, make_ndr
+from tests.helpers import KEY, World, make_ndr
 import datetime as dt
 
 
@@ -110,6 +113,36 @@ class NoPromiseTests(unittest.TestCase):
         w.agent._send(w.conv(), "Here is a 10% discount for you")
         self.assertNotIn("discount", w.texts()[-1])
         self.assertIn("message_blocked", w.kinds())
+
+
+class LogFileTests(unittest.TestCase):
+    def setUp(self):
+        root, self.folder = logging.getLogger(), tempfile.TemporaryDirectory()
+        self.before = root.handlers[:], root.level
+        setup_logging(Config(db_path=f"{self.folder.name}/app.db"))
+        root.handlers[0].setStream(io.StringIO())  # keep the test output quiet
+
+    def tearDown(self):
+        root = logging.getLogger()
+        for handler in root.handlers:
+            handler.close()
+        root.handlers, root.level = self.before
+        self.folder.cleanup()
+
+    def test_a_whole_chat_can_be_followed_without_personal_details(self):
+        w = World([make_ndr(reason="ADDRESS_ISSUE")])
+        w.start()
+        w.say("The address is wrong. It is Flat 302, Shanti Apartments, near SBI ATM, pincode 411021", "yes", "STOP")
+        text = Path(self.folder.name, "app.log").read_text()
+        for step in ["event=ndr_received", "understood intent=address", "event=read_back action=address", "state=draft_pending", "event=write_confirmed",
+                     "state=resolved", "event=opted_out", "POST /v1/shipments/AWB00001/address", "awb=AWB00001", f"conv={w.conv_id}"]:
+            self.assertIn(step, text)
+        for secret in ["Kavya", "Civil Lines", "Shanti", "SBI ATM", "411021", "411001", w.ndrs[0]["customer"]["phone"], KEY]:
+            self.assertNotIn(secret, text)
+
+    def test_a_chat_id_that_starts_with_digits_is_not_masked(self):
+        logging.getLogger("x").info("conv=%s pin 411021", "12345" + "a" * 27)
+        self.assertIn("conv=12345" + "a" * 27 + " pin <PIN>", Path(self.folder.name, "app.log").read_text())
 
 
 if __name__ == "__main__":
