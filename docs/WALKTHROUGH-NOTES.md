@@ -147,3 +147,12 @@ Tone, languages and allowed actions per brand. If a brand doesn't allow an actio
 **Questions**
 1. *"A customer says the wrong day was booked. How do you find out why?"* Search the log for the AWB, take the chat id from there, and search for that. It shows what the bot understood, the read-back, the yes and the TMS answer. The words themselves are in the desk screen.
 2. *"Is there personal data in the logs?"* No message text at all. Only a fixed list of event fields is logged, and a filter masks numbers and keys as a second safety net. A test plays an address chat and checks the file.
+
+## Trying to break it (`tests/test_new_chats.py`)
+
+**What it does.** 160 whole chats written after the agent was finished, run once normally and once with a TMS that fails and loses answers. First-try scores: 56 of 60, 45 of 50, 47 of 50 (148 of 160, 92%). Two misses were wrong bookings: "Monday before noon" became the afternoon, and "refused by mistake, please bring tomorrow afternoon" became a return. Both are fixed.
+
+**Questions**
+1. *"So how accurate is it on real customers?"* About 92% on chats it had not seen, and I wrote those myself, so real customers could be lower. The 300 samples score 100%, but they come from templates.
+2. *"What limits the damage when it misunderstands?"* The read-back. The customer sees the exact day or "send it back" before anything is written, and has to say yes.
+3. *"What if the app crashes in the middle of a booking?"* I killed it while the TMS was answering. After the restart it read the shipment, saw the booking and told the customer. One booking, not two.

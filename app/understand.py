@@ -183,13 +183,15 @@ def _relative_day(text: str, today: dt.date) -> dt.date | None:
 def find_slot(text: str) -> str | None:
     text = re.sub(r"good (morning|afternoon|evening|night)", " ", normalise(text))
     text = _drop_ruled_out(text, _ALL_SLOTS)
-    # The last slot wins: "not home in the morning, come in the evening".
-    mentioned = [(m.start(), slot) for slot, names in w.SLOT_WORDS.items()
+    # The last slot wins: "not home in the morning, come in the evening". If two end at the
+    # same place the longer one wins: "before noon" is the morning, not "noon".
+    mentioned = [(m.end(), m.end() - m.start(), slot) for slot, names in w.SLOT_WORDS.items()
                  for m in _pattern(tuple(names)).finditer(text)]
     if mentioned:
-        return max(mentioned)[1]
+        return max(mentioned)[2]
     m = re.search(r"(?<!\d)(\d{1,2})(?:[:.]\d\d)? ?(am|pm|a\.m|p\.m|baje|बजे|மணி|o'?clock)", text) \
-        or re.search(r"(?:after|by|before|around|between) (\d{1,2})()(?![\d/-]| ?days?| din)", text)
+        or re.search(r"(?:after|by|before|around|between) (\d{1,2})()(?![\d/-]| ?days?| din)", text) \
+        or re.search(r"(?<!\w)at (\d{1,2})()(?= ?(?:$|[,.!?]|today|tomorrow|on|pls|please))", text)
     if not m or not 1 <= int(m[1]) <= 23:
         return None
     hour, unit = int(m[1]), m[2]
@@ -377,7 +379,7 @@ def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
     # Angry or off-topic only counts if there is nothing we can act on:
     # "you idiots, come tomorrow evening" is still a booking.
     # These come before the day check because "aaj match kaun jeeta" contains "aaj".
-    if has(low, w.ABUSE) and not useful:
+    if has(without(low, w.SCAM_QUESTION), w.ABUSE) and not useful:
         return Understood("abuse", **facts)
     if has(low, w.HUMAN) and not useful:
         return Understood("human", **facts)

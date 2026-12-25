@@ -30,10 +30,10 @@ MONTHS = [["january", "jan", "जनवरी", "ஜனவரி"], ["february",
           ["october", "oct", "अक्टूबर", "அக்டோபர்"], ["november", "nov", "नवंबर", "நவம்பர்"],
           ["december", "dec", "दिसंबर", "டிசம்பர்"]]
 SLOT_WORDS = {
-    "morning": ["morning", "subah", "subha", "savere", "before noon", "सुबह", "सवेरे", "காலை", "kaalai"],
-    "afternoon": ["afternoon", "after noon", "noon", "lunch", "dopahar", "dopeher", "dopahr", "दोपहर",
+    "morning": ["morning", "mornin", "mrng", "mrning", "morng", "first half", "subah", "subha", "savere", "before (noon|lunch|afternoon)", "dopahar se pehle", "दोपहर से पहले", "மதியத்(திற்கு|துக்கு) முன்", "सुबह", "सवेरे", "காலை", "kaalai"],
+    "afternoon": ["before evening", "shaam se pehle", "शाम से पहले", "second half", "afternoon", "afternon", "aftrnoon", "after noon", "noon", "lunch", "dopahar", "dopeher", "dopahr", "दोपहर",
                   "மதியம்", "மதிய", "பிற்பகல்", "madhiyam"],
-    "evening": ["evening", "eve", "shaam", "sham", "night", "tonight", "raat", "शाम", "रात",
+    "evening": ["evening", "evning", "evenin", "evng", "evenig", "eve", "shaam", "sham", "night", "tonight", "raat", "शाम", "रात",
                 "மாலை", "சாயங்கால", "சாயந்திர", "இரவு", "maalai", "saayangaalam"],
 }
 
@@ -55,7 +55,9 @@ STOP_PHRASES = [
 ABUSE = ["idiots?", "useless", "stupids?", "fools?", "shut up", "go to hell", "worst", "bloody", "bastards?",
          "f+u+c+k\\w*", "bull ?shit", "shit", "assholes?", "crap", "morons?", "dumb", "pathetic", "nonsense", "terrible", "horrible", "rubbish", "cheats?", "scam(mers?)?", "fraud", "(is|are) a joke",
          "pagal", "bekaa?r", "dimaa?g", "bakwaa?s", "kutt?e", "kamine", "saale", "chutiya\\w*", "chutiye",
-         "madarchod", "bhenchod", "behenchod", "gadhe", "harami", "pareshan mat", "nikamme",
+         "madarchod", "bhenchod", "behenchod", "gadhe", "harami", "pareshan mat", "nikamme", "nalayak", "besharam",
+         # Bewakoof is also one of our brands, so the word alone is not an insult.
+         "be[wv]a?koof (ho|log|samajh\\w*|samjh\\w*|bana\\w*)", "(tum|aap|sab|you are|you) (sab |log |all )?be[wv]a?koof", "बेवकूफ (हो|लोग|समझ|बना)", "(तुम|आप|सब) (लोग )?बेवकूफ", "नालायक", "बेशर्म",
          "बेकार", "पागल", "परेशान मत", "दिमाग", "बकवास", "कुत्ते", "कमीने", "गधे", "साले", "हरामी", "निकम्मे", "चूतिया", "चूतिये", "चुप रहो", "धोखेबाज", "घटिया",
          "பயனற்ற", "தொல்லை", "முட்டாள்", "நாயே", "நாய்", "பைத்திய", "மோசமான", "கேவல", "லூசு", "ஏமாற்று"]
 MONEY = ["discounts?", "refund\\w*", "cash ?back", "coupons?", "vouchers?", "(any|some|best|good|special) (offers?|price|deal)", "compensation", "promo( code)?",
@@ -78,18 +80,20 @@ NOT_PREPAID = ["order(ed)?( it| this)? online", "(can ?not|can'?t|cant|won'?t|do
 # "Send it back" phrases that are a return whatever else is in the message.
 REFUSE_HARD = ["never ordered?", "(not|isn'?t|is not) (my order|mine|my parcel)", "(did not|didn'?t|didnt|have not|haven'?t|not) (order|ordered|place|placed)( \\w+)?",
                "(return|send|take) (it|this|the \\w+|them)( \\w+)? back", "return", "returned", "(take|send) back",
-               "refuse", "reject", "no longer (want|need)", "changed my mind", "rto",
+               "no longer (want|need)", "changed my mind", "rto",
                "order (hi |hee )?(nahi|nahin|nhi)( \\w+)?", "(nahi|nahin|nhi) (order|mangaya|mangwaya)( \\w+)?", "mangaya (hi )?(nahi|nahin|nhi)",
-               "wap[ai]s", "vap[ai]s", "galti se order( \\w+)?", "ordered by mistake", "by mistake", "गलती से ऑर्डर", "தவறுதலாக ஆர்டர்", "lautao", "lauta do",
+               "wap[ai]s", "vap[ai]s", "galti se order( \\w+)?", "ordered by mistake", "गलती से ऑर्डर", "தவறுதலாக ஆர்டர்", "lautao", "lauta do",
                "वापस", "लौटा", "ऑर्डर नहीं", "ऑर्डर ही नहीं", "ऑर्डर नही", "मंगाया नहीं", "मंगवाया नहीं", "नहीं मंगाया", "नहीं मंगवाया",
                "திருப்பி", "திரும்ப எடு", "ஆர்டர் செய்யவில்லை", "ஆர்டர் செய்யல", "ஆர்டர் பண்ணல", "ஆர்டர் பண்ணவில்லை"]
 # Return phrases that lose to a new day: "don't want it today, come tomorrow evening".
-REFUSE_SOFT = ["cancel\\w*", "(do not|don'?t|dont|not) (want|need|wants|wanted)", "nahi chahiye", "nahin chahiye", "nhi chahiye",
+REFUSE_SOFT = ["cancel\\w*", "refuse", "reject", "by mistake", "(do not|don'?t|dont|not) (want|need|wants|wanted)", "nahi chahiye", "nahin chahiye", "nhi chahiye",
                "nahi chaiye", "nahi lena", "nahi lunga", "nahi lungi", "not interested", "vendam",
                "नहीं चाहिए", "नही चाहिए", "नहीं लेना", "नहीं लूंगा", "नहीं लूँगा", "रद्द", "कैंसिल", "कैंसल",
                "வேண்டாம்", "வேணாம்", "ரத்து", "கேன்சல்"]
 # "Don't cancel", "return nahi karna": the customer does want it.
-NOT_REFUSE = ["(do not|don'?t|dont|not|never)( want to| wish to| to)? (cancel|return|refuse|reject|refused|rejected|cancelled|send it back)( it| this)?",
+NOT_REFUSE = ["(refused?|rejected?|returned|cancel\\w*) (it |this )?by mistake", "by mistake (refused?|rejected?|returned|cancel\\w*)",
+              "galti se (mana|refuse|reject|return|cancel|wapas)( \\w+)?", "गलती से (मना|वापस|रिजेक्ट|कैंसल)",
+              "(do not|don'?t|dont|not|never)( want to| wish to| to)? (cancel|return|refuse|reject|refused|rejected|cancelled|send it back)( it| this)?",
               "(did not|didn'?t|didnt|never) (refuse|reject|cancel|return)( it)?",
               "(cancel|return|refuse|wapa?s|vapa?s|reject)( \\w+)? (mat|nahi|nahin|nhi|na)( \\w+)?",
               "(रद्द|वापस|कैंसिल|मना)( \\S+)? (मत|नहीं|न)( \\S+)?",
@@ -110,10 +114,11 @@ QUESTION = ["can", "could", "what", "when", "where", "how", "who", "which", "why
             "எப்போது", "எப்படி", "யார்", "எங்கே", "என்ன", "எவ்வளவு"]
 
 # "Are you a bot?", "who is this?"
-WHO = ["who (is this|are you|r u)", "are you (a |an )?(bot|robot|human|real|ai|machine|computer)\\b.*", "is this (a |an )?(bot|robot|ai)", "kaun (ho|hai|bol)( \\w+)*",
+SCAM_QUESTION = ["is (this|it) (a |some )?(scam|fraud|fake|real|genuine|legit)( message| msg)?"]  # worried, not rude
+WHO = SCAM_QUESTION + ["who (is this|are you|r u)", "are you (a |an )?(bot|robot|human|real|ai|machine|computer)\\b.*", "is this (a |an )?(bot|robot|ai)", "kaun (ho|hai|bol)( \\w+)*",
        "(robot|bot) (ho|hai)( kya)?", "आप कौन", "कौन (हो|है|बोल)", "रोबोट", "யார் (நீங்கள்|நீ|இது)", "நீங்கள் யார்", "ரோபோ"]
 
-YES = ["book it", "book kar( do| dijiye)", "please do", "do it", "kar do", "kar dijiye", "kardo", "कर दो", "कर दीजिए", "செய்யுங்கள்", "பண்ணுங்க", "yes", "yeah", "yep", "yup", "ya", "ok", "okay", "k", "correct", "right", "confirm", "confirmed", "sure", "fine", "perfect", "great",
+YES = ["book it", "book kar( do| dijiye)", "please do", "do it", "kar do", "kar dijiye", "kardo", "कर दो", "कर दीजिए", "செய்யுங்கள்", "பண்ணுங்க", "yes", "yeah", "yep", "yup", "ya", "ok", "okay", "k", "correct", "right", "confirm", "confirmed", "sure", "fine", "perfect", "great", "^good$", "ye+s+", "^y$", "yea", "ok+", "(looks|sounds|all|its|it's|that's|thats) good", "(that|it) works", "works for me", "alright", "exactly", "of course", "chalega", "चलेगा", "சரிதான்",
        "go ahead", "done", "absolutely", "haan", "han", "haa", "ha", "haanji", "ji", "sahi", "theek", "thik", "bilkul", "pakka", "aam", "aama", "sari", "seri",
        "हाँ", "हां", "हा", "जी", "सही", "ठीक", "बिल्कुल", "पक्का", "ஆம்", "ஆமா", "ஆமாம்", "சரி", "ஓகே", "👍", "✅"]
 NO = ["no", "nope", "nah", "not", "don'?t", "wrong", "incorrect", "nahi", "nahin", "nhi", "nai", "mat", "galat", "illai", "illa",

@@ -14,6 +14,20 @@ MONDAY = dt.date(2026, 12, 21)
 
 # (intent, message) or ("reschedule", message, days ahead, slot)
 MESSAGES = [
+    ('reschedule', 'tomorrow at 11', 1, 'morning'),
+    ('reschedule', 'first half tomorrow', 1, 'morning'),
+    ('reschedule', 'tommorow evning', 1, 'evening'),
+    ('reschedule', 'my brother refused by mistake, please bring tomorrow afternoon', 1, 'afternoon'),
+    ('want', 'my kid refused it by mistake'),
+    ('refuse', 'I refuse it'),
+    ('reschedule', 'Yes please deliver it on Monday before noon', 0, 'morning'),
+    ('reschedule', 'kal dopahar se pehle aana', 1, 'morning'),
+    ('reschedule', 'tomorrow, but before evening', 1, 'afternoon'),
+    ('yes', 'looks good'),
+    ('yes', 'chalega'),
+    ('abuse', 'bewakoof log ho tum'),
+    ('abuse', 'तुम सब बेवकूफ हो'),
+    ('reschedule', 'Bewakoof ka order kal shaam bhej do', 1, 'evening'),  # the brand, not an insult
     ('reschedule', 'Could you drop it off tomorrow around 6 in the evening?', 1, 'evening'),
     ('reschedule', 'Kal shaam tak bhijwa dijiye', 1, 'evening'),
     ('reschedule', "I'll be home day after, morning time", 2, 'morning'),

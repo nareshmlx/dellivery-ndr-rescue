@@ -267,7 +267,7 @@ class Agent:
         new_details = (u.address is not None or (u.day and u.day.isoformat() != draft.get("day"))
                        or (u.slot and u.slot != draft.get("slot")))
         same_wish = {"yes": True, "refuse": action == "rto", "prepaid": action == "prepaid",
-                     "reschedule": bool(draft.get("day")), "want": action in ("reattempt", "address")}.get(u.intent, False)
+                     "reschedule": bool(draft.get("day")), "want": action != "rto"}.get(u.intent, False)
         # "If they insist, we mark RTO": repeating the refusal after the read-back counts as a yes.
         insists = u.intent == "refuse" and action == "rto"
         if pending and same_wish and not new_details and (u.yes or insists):

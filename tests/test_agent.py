@@ -204,6 +204,12 @@ class OtherOutcomeTests(unittest.TestCase):
         self.assertEqual([a for a, _ in w.writes()], ["payment-mode", "reattempt"])
         self.assertNotIn("₹", w.last[0])
 
+    def test_yes_send_it_confirms_a_payment_switch_but_not_a_return(self):
+        w = chat("COD_NOT_READY", "online kar deta hu payment", "haan bhejo")
+        self.assertEqual([a for a, _ in w.writes()], ["payment-mode"])
+        w = chat("CUSTOMER_REFUSED", "send it back", "yes I want it")
+        self.assertEqual(w.writes(), [])
+
     def test_every_opener_in_every_language(self):
         seen = set()
         for reason in ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "COD_NOT_READY", "CUSTOMER_REFUSED"]:
