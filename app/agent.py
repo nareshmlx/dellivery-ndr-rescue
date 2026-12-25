@@ -23,13 +23,13 @@ import threading
 import time
 from collections import defaultdict
 
-from app import templates
+from app import templates, words
 from app.config import ROOT
 from app.dates import ist, nearest_allowed, problem_with
 from app.masking import mask_for_llm
 from app.templates import say, say_day, say_missing
 from app.tms_client import TMSError, TransportError
-from app.understand import Understood, detect_language, mentions_address, understand
+from app.understand import Understood, detect_language, has, mentions_address, normalise, understand
 
 log = logging.getLogger("agent")
 
@@ -58,6 +58,17 @@ def customer_hash(tenant: str, ndr: dict) -> str:
     """
     who = ndr["awb"] if ndr["ndr_id"].startswith("NDRS") else ndr["customer"]["phone"]
     return hashlib.sha256(f"{tenant}:{who}".encode()).hexdigest()
+
+
+def needs_an_answer(u: Understood, text: str) -> bool:
+    """After a booking: a real question, or only "okay", "thanks", "bye"?"""
+    low = normalise(text)
+    long_and_unclear = u.intent == "unknown" and len(low.split()) > 3 and not has(low, words.THANKS)
+    return "?" in text or has(low, words.QUESTION) or long_and_unclear
+
+
+def first_name(ndr: dict) -> str:
+    return (ndr["customer"]["name"].split() or [""])[0]
 
 
 def load_brands() -> dict:
@@ -105,19 +116,19 @@ class Agent:
                 self.store.update(conv["id"], state="opted_out")
                 self.store.add_event(conv, "not_contacted_opted_out")
             else:
-                self._send(conv, self._opener(conv))
+                for text in self._opener(conv):
+                    self._send(conv, text)
             return self.store.get(conv["id"])
 
-    def _opener(self, conv: dict) -> str:
+    def _opener(self, conv: dict) -> list:
+        """Two short messages, the way a person would type them: hello, then the question."""
         ndr, lang = conv["ndr"], conv["language"]
         formal = self.brand_rules(conv["brand"])["tone"] == "formal"
         item = ndr["items"][0]["name"] if ndr.get("items") else "parcel"
         key = OPENERS.get(conv["reason_code"], "open_not_reachable")
-        return " ".join([
-            say("greeting_formal" if formal else "greeting", lang, name=ndr["customer"]["name"].split()[0],
-                brand=conv["brand"], item=item),
-            say(key, lang, missing=say_missing(self._missing_address(conv, {}), lang)),
-            say("stop_hint", lang)])
+        question = say(key, lang, missing=say_missing(self._missing_address(conv, {}), lang))
+        return [say("greeting_formal" if formal else "greeting", lang, name=first_name(ndr), brand=conv["brand"], item=item),
+                question + "\n\n" + say("stop_hint", lang)]
 
     # ---- a customer message ----------------------------------------------------------
 
@@ -164,11 +175,11 @@ class Agent:
             if u.intent == "opt_out":
                 return self._opt_out(conv)
         # 5. Conversations that are already finished.
-        if conv["state"] not in OPEN_STATES and not self._reopen(conv, u):
+        if conv["state"] not in OPEN_STATES and not self._reopen(conv, u, text):
             return
         self._decide(conv, u, short=len(text.split()) <= 3)
 
-    def _reopen(self, conv: dict, u: Understood) -> bool:
+    def _reopen(self, conv: dict, u: Understood, text: str) -> bool:
         """A message after the end. Returns True if the normal flow should carry on."""
         state = conv["state"]
         if state == "closed":  # ended after abuse: only carry on if they now want something
@@ -181,23 +192,45 @@ class Agent:
                 self._say(conv, "handoff")
             return False
         # resolved
+        written = {w["action"]: w["payload"] for w in self.store.writes(conv["id"]) if w["status"] == "confirmed"}
         if u.intent == "money":
             self._say(conv, "no_promise")
         elif u.intent == "human":
             self._to_ops(conv, "asked_for_human")
         elif u.intent in ("reschedule", "address", "prepaid", "refuse"):
-            written = {w["action"]: w["payload"] for w in self.store.writes(conv["id"]) if w["status"] == "confirmed"}
             booked = written.get("reattempt")
             if u.intent == "reschedule" and not booked and "rto" not in written:
                 return True  # address or payment is fixed, now they also pick a day
             same_day = booked and u.day in (None, dt.date.fromisoformat(booked["date"])) and u.slot in (None, booked["slot"])
             if u.intent == "reschedule" and same_day:
-                self._say(conv, "all_set")
+                self._say_booking(conv, booked)
             else:  # changed their mind after the write: a person decides, not a second write
                 self._to_ops(conv, "changed_after_booking")
+        elif u.intent == "who":
+            self._say(conv, "who_am_i", brand=conv["brand"])
+        elif u.intent == "want":  # "when will it come?", "yes I want it"
+            if "rto" in written:
+                self._to_ops(conv, "changed_after_booking")
+            elif "reattempt" in written:
+                self._say_booking(conv, written["reattempt"])
+            else:
+                self._say(conv, "offer_day")
         elif u.intent != "abuse":
-            self._say(conv, "all_set")
+            if u.intent != "offtopic" and needs_an_answer(u, text):
+                self._to_ops(conv, "question_after_booking")  # we have no answer for it, a person might
+            else:
+                self._goodbye(conv)
         return False
+
+    def _say_booking(self, conv: dict, booked: dict) -> None:
+        when = say_day(dt.date.fromisoformat(booked["date"]), conv["language"], self.now().date(), booked["slot"])
+        self._say(conv, "done_reattempt", when=when)
+
+    def _goodbye(self, conv: dict) -> None:
+        """Say goodbye once per chat. After that "okay" and "thanks" need no answer."""
+        goodbyes = templates.TEXT["all_set"].values()
+        if not any(m["text"] in goodbyes for m in self.store.messages(conv["id"]) if m["direction"] == "out"):
+            self._say(conv, "all_set")
 
     def _decide(self, conv: dict, u: Understood, short: bool) -> None:
         """The heart of the agent: one intent in, one next step out."""
@@ -218,6 +251,8 @@ class Agent:
                 return self._to_ops(conv, "unclear")
             self.store.update(conv["id"], unclear_count=1)
             return self._send(conv, say("clarify", conv["language"]) + " " + self._question(conv, draft))
+        if u.intent == "who":  # sounds friendly, but never pretends to be a person
+            return self._send(conv, say("who_am_i", conv["language"], brand=conv["brand"]) + "\n\n" + self._question(conv, draft))
         if u.intent == "offtopic":
             return self._send(conv, say("offtopic", conv["language"], brand=conv["brand"]) + " " + self._question(conv, draft))
         if u.money:
@@ -294,7 +329,7 @@ class Agent:
             if problem:
                 notes.append(say(f"note_{problem}", lang))
                 draft["day"] = nearest_allowed(day, slot, now).isoformat()
-        question = self._question(conv, draft)
+        question = self._question(conv, draft, moved=bool(notes))
         ready = self._is_complete(conv, draft)
         if draft.get("asking") == "line1" and draft.get("line1"):
             draft["no_number_ok"] = True  # asked for the house number once; some houses only have a name
@@ -314,29 +349,31 @@ class Agent:
             return not self._missing_address(conv, draft)
         return action in ("prepaid", "rto")
 
-    def _question(self, conv: dict, draft: dict) -> str:
+    def _question(self, conv: dict, draft: dict, moved: bool = False) -> str:
         """What we are waiting for: a missing detail, a yes to the read-back, or a first answer."""
         lang, action, address = conv["language"], draft.get("action"), conv["ndr"]["address"]
-        day = say_day(dt.date.fromisoformat(draft["day"]), lang) if draft.get("day") else None
-        slot = templates.SLOTS[draft["slot"]][lang] if draft.get("slot") else None
+        slot = draft.get("slot")
+        day = say_day(dt.date.fromisoformat(draft["day"]), lang, self.now().date(), slot) if draft.get("day") else None
+        # "We're closed on Sundays. The closest I can do is Monday morning."
+        booking = "read_moved" if moved else "read_reattempt"
         if self._is_complete(conv, draft):
             if action == "reattempt":
-                lines = [say("read_reattempt", lang, day=day, slot=slot)]
+                lines = [say(booking, lang, when=day)]
                 if conv["reason_code"] == "ADDRESS_ISSUE" and not self._address_written(conv):
                     lines.append(say("read_same_address", lang, **{f: address[f] for f in ("line1", "city", "pincode")}))
             elif action == "address":
                 lines = [say("read_address", lang, city=address["city"], **{f: draft[f] for f in ("line1", "landmark", "pincode")})]
             else:
-                lines = [say(f"read_{action}", lang)]
+                lines = [say(f"read_{action}", lang, brand=conv["brand"])]
             if action in ("address", "prepaid") and day and slot:
-                lines.append(say("read_reattempt", lang, day=day, slot=slot))
-            return " ".join(lines + [say("confirm", lang)])
+                lines.append(say(booking, lang, when=day))
+            return ("\n" if action == "address" else " ").join(lines + [say(f"confirm_{action}", lang)])
         if action == "address" or (not action and conv["reason_code"] == "ADDRESS_ISSUE"):
             return say("ask_address", lang, missing=say_missing(self._missing_address(conv, draft), lang))
         if day:
             return say("ask_slot", lang, day=day)
         if slot:
-            return say("ask_day", lang, slot=slot)
+            return say("ask_day", lang, slot=templates.SLOTS[slot][lang])
         if not action and conv["reason_code"] == "COD_NOT_READY":
             return say("ask_pay_or_slot", lang)
         if not action and conv["reason_code"] == "CUSTOMER_REFUSED":
@@ -410,13 +447,17 @@ class Agent:
         self.store.add_event(conv, "resolved", {"outcome": draft["action"]})
         lang, lines = conv["language"], []
         if draft["action"] != "reattempt":
-            lines.append(say(f"done_{draft['action']}", lang))
+            lines.append(say(f"done_{draft['action']}", lang, brand=conv["brand"]))
         if booked:
-            lines.append(say("done_reattempt", lang, day=say_day(dt.date.fromisoformat(draft["day"]), lang),
-                             slot=templates.SLOTS[draft["slot"]][lang]))
-        elif draft["action"] in ("address", "prepaid"):
-            lines.append(say("offer_day", lang))
+            when = say_day(dt.date.fromisoformat(draft["day"]), lang, self.now().date(), draft["slot"])
+            lines.append(say("done_reattempt", lang, when=when))
+            amount = conv["ndr"].get("cod_amount")
+            paying_online = any(w["action"] == "prepaid" and w["status"] == "confirmed" for w in self.store.writes(conv["id"]))
+            if amount and not paying_online:
+                lines.append(say("keep_cash", lang, amount=amount))
         self._send(conv, " ".join(lines))
+        if draft["action"] in ("address", "prepaid") and not booked:
+            self._say(conv, "offer_day")
 
     def _writes_for(self, conv: dict, draft: dict) -> list:
         """The TMS writes behind one confirmed draft: the fix itself, plus the day if they gave one."""
@@ -541,7 +582,7 @@ class Agent:
                 elif conv["reminder_sent_at"] is None:
                     self.store.update(conv["id"], reminder_sent_at=now)
                     self.store.add_event(conv, "reminder_sent")
-                    self._send(conv, say("reminder", conv["language"], brand=conv["brand"]) + " " + self._question(conv, conv["draft"] or {}))
+                    self._send(conv, say("reminder", conv["language"], name=first_name(conv["ndr"]), brand=conv["brand"]) + " " + self._question(conv, conv["draft"] or {}))
                 else:  # quiet handover: "we don't spam"
                     self.store.update(conv["id"], state="needs_ops", ops_reason="no_reply")
                     self.store.add_event(conv, "handed_to_desk", {"reason": "no_reply"})

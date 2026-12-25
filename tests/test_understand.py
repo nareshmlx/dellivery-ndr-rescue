@@ -181,9 +181,10 @@ class IntentTests(unittest.TestCase):
                    "When will it come?")
 
     def test_yes_and_no(self):
-        self.check("yes", "Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி", "ok", "👍", "Yes no problem", "haan theek hai", "Y e s ok", "confirm")
+        self.check("yes", "Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி", "ok", "👍", "Yes no problem", "haan theek hai", "Y e s ok", "confirm", "book it", "kar do", "haan kar do")
         self.check("no", "No", "nahi", "गलत है", "இல்லை", "That is not correct", "no that's wrong")
-        self.check("unknown", "hmm", "yes but wait", "maybe", "who is this?")
+        self.check("unknown", "hmm", "yes but wait", "maybe")
+        self.check("who", "who is this?", "are you a robot?", "kaun ho?", "आप कौन हैं?", "நீங்கள் யார்?")
 
     def test_human(self):
         self.check("human", "I want to talk to a real person", "call me", "kisi se baat karao")

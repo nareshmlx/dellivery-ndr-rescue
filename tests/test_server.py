@@ -50,7 +50,7 @@ class ServerCase(unittest.TestCase):
 class EvalHookTests(ServerCase):
     def test_full_conversation(self):
         status, started = self.call("/api/eval/conversations", {"awb": "AWB00001", "tms_api_key": "grader-key"})
-        self.assertEqual((status, set(started), len(started["messages"])), (200, {"conversation_id", "messages"}, 1))
+        self.assertEqual((status, set(started), len(started["messages"])), (200, {"conversation_id", "messages"}, 2))
         path = f"/api/eval/conversations/{started['conversation_id']}/messages"
         self.call(path, {"text": "kal shaam ko bhej do"})
         status, reply = self.call(path, {"text": "Haan sahi hai"})

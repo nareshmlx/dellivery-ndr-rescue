@@ -7,68 +7,85 @@
 <title>Dellivery chat</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #e9e4dc; color: #1b1f1d;
-         font: 16px/1.45 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
-  header { background: #14533f; color: #fff; padding: 12px 16px; }
-  header b { display: block; } header span { font-size: 13px; opacity: .85; }
-  main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px;
-         width: 100%; max-width: 720px; margin: 0 auto; }
-  .bubble { max-width: 82%; padding: 8px 12px; border-radius: 12px; background: #fff; align-self: flex-start;
-            overflow-wrap: anywhere; white-space: pre-wrap; }
-  .bubble.mine { background: #d3f3c6; align-self: flex-end; }
-  .bubble time { display: block; font-size: 11px; color: #5d6b64; text-align: right; }
-  form { display: flex; gap: 8px; padding: 12px; background: #f4f1ec; }
-  form > * { font: inherit; } form div { display: flex; gap: 8px; width: 100%; max-width: 720px; margin: 0 auto; }
-  input { flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid #b9bfb9; border-radius: 22px; font: inherit; }
-  button { padding: 0 20px; border: 0; border-radius: 22px; background: #14533f; color: #fff; font: inherit; cursor: pointer; }
+  body { margin: 0; height: 100dvh; background: #d5e6fb; color: #0f1c2e; font: 16px/1.45 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
+  #phone { height: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; background: #eaf2fc; box-shadow: 0 0 24px rgb(9 26 47 / .14); }
+  header { display: flex; align-items: center; gap: 12px; background: #091a2f; color: #fff; padding: 10px 16px; }
+  header i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #1f6fdb; color: #fff; font: 700 19px/40px system-ui, sans-serif; text-align: center; }
+  header b { display: block; } header span { font-size: 13px; }
+  main { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .bubble { max-width: 84%; padding: 7px 10px; border-radius: 0 9px 9px 9px; background: #fff; align-self: flex-start; box-shadow: 0 1px 1px rgb(9 26 47 / .13); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .bubble.mine { border-radius: 9px 0 9px 9px; background: #1f6fdb; color: #fff; align-self: flex-end; }
+  .bubble time { display: block; font-size: 11px; color: #55647a; text-align: right; } .mine time { color: #fff; }
+  #typing { color: #55647a; font-size: 14px; } #typing[hidden] { display: none; }
+  #typing i { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: #1f6fdb; animation: blink 1.2s infinite; } #typing i:nth-child(2) { animation-delay: .2s; } #typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #typing i { animation: none; } }
+  form { display: flex; gap: 8px; padding: 10px; background: #fff; border-top: 1px solid #dbe5f1; }
+  input { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: #eff6ff; color: #0f1c2e; font: inherit; }
+  button { height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: #1f6fdb; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .55; }
-  #status { text-align: center; font-size: 13px; color: #5d6b64; min-height: 20px; }
+  :focus-visible { outline: 2px solid #1c5fc0; outline-offset: 1px; }
+  #status { text-align: center; font-size: 13px; color: #55647a; } #status:not(:empty) { padding: 4px; }
 </style>
 </head>
 <body>
-<header><b>Dellivery</b><span id="brand"></span></header>
-<main id="messages" aria-live="polite"></main>
+<div id="phone">
+<header><i aria-hidden="true">D</i><div><b>Dellivery</b><span id="brand"></span></div></header>
+<main id="messages" aria-live="polite"><div id="typing" class="bubble" hidden><i></i><i></i><i></i><span>typing…</span></div></main>
 <div id="status"></div>
-<form id="form"><div><input id="text" aria-label="Message" placeholder="Type a message" autocomplete="off" maxlength="2000"><button>Send</button></div></form>
+<form id="form"><input id="text" aria-label="Message" placeholder="Type a message" autocomplete="off" maxlength="2000"><button>Send</button></form>
+</div>
 <script>
 const api = `/api/chat/${location.pathname.split("/")[2]}/messages`;
-const box = document.getElementById("messages"), input = document.getElementById("text"), status = document.getElementById("status");
-let shown = 0, sending = false;
+const box = document.getElementById("messages"), input = document.getElementById("text"), status = document.getElementById("status"), typing = document.getElementById("typing");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+let shown = 0, firstLoad = true, queue = Promise.resolve();
 
-function show(data) {
+function setTyping(on) { typing.hidden = !on; box.append(typing); box.scrollTop = box.scrollHeight; }  // always the last thing in the chat
+
+function addBubble(text, mine, at) {
+  const bubble = document.createElement("div"), time = document.createElement("time");
+  bubble.className = mine ? "bubble mine" : "bubble";
+  bubble.textContent = text;  // textContent, never innerHTML: a message can't inject code
+  time.textContent = new Date(at * 1000).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
+  bubble.append(time); box.insertBefore(bubble, typing); box.scrollTop = box.scrollHeight;
+  return bubble;
+}
+async function show(data) {
   document.getElementById("brand").textContent = `About your ${data.brand} order`;
   for (const m of data.messages.filter(m => m.id > shown)) {
-    const bubble = document.createElement("div"), time = document.createElement("time");
-    bubble.className = m.mine ? "bubble mine" : "bubble";
-    bubble.textContent = m.text;  // textContent, never innerHTML: a message can't inject code
-    time.textContent = new Date(m.at * 1000).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
-    bubble.append(time);
-    box.append(bubble);
     shown = m.id;
-    box.scrollTop = box.scrollHeight;
+    const waiting = m.mine && box.querySelector(".sending");
+    if (waiting) { waiting.classList.remove("sending"); continue; }  // already on screen from when they pressed Send
+    if (!m.mine && !firstLoad) { setTyping(true); await wait(Math.min(1400, 500 + m.text.length * 8)); setTyping(false); }  // a short pause, like someone typing
+    addBubble(m.text, m.mine, m.at);
   }
+  firstLoad = false;
 }
 async function call(options) {
   const reply = await fetch(api, options);
-  if (!reply.ok) throw new Error(reply.status === 404 ? "This chat link is not valid." : "Something went wrong. Please try again.");
-  show(await reply.json());
+  if (!reply.ok) throw new Error(reply.status === 404 ? "This chat link is not valid." : "That didn't go through. Please try again.");
+  return reply.json();
 }
-async function refresh() {
-  if (sending) return;
-  try { await call(); status.textContent = ""; } catch (e) { status.textContent = e.message; }
-}
-document.getElementById("form").addEventListener("submit", async event => {
+// One thing at a time, so messages never appear twice or out of order.
+function next(job) { queue = queue.then(job).then(() => { status.textContent = ""; }, e => { status.textContent = e.message; }); return queue; }
+
+document.getElementById("form").addEventListener("submit", event => {
   event.preventDefault();
   const text = input.value.trim();
-  if (!text || sending) return;
-  sending = true; event.submitter && (event.submitter.disabled = true); status.textContent = "Sending…";
-  try {
-    await call({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
-    input.value = ""; status.textContent = "";
-  } catch (e) { status.textContent = e.message; }
-  sending = false; event.submitter && (event.submitter.disabled = false); input.focus();
+  if (!text) return;
+  input.value = ""; input.focus();
+  const bubble = addBubble(text, true, Date.now() / 1000);
+  next(async () => {
+    bubble.classList.add("sending");
+    const slow = setTimeout(() => setTyping(true), 300);
+    try { await call({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})}).then(async data => { clearTimeout(slow); setTyping(false); await show(data); }); }
+    catch (e) { bubble.remove(); if (!input.value) input.value = text; throw e; }
+    finally { clearTimeout(slow); setTyping(false); }
+  });
 });
-refresh(); setInterval(refresh, 2000);
+const refresh = () => next(async () => show(await call()));
+(async function poll() { await refresh(); setTimeout(poll, 2000); })();
 </script>
 </body>
 </html>

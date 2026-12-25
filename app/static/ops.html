@@ -1,85 +1,114 @@
 <!doctype html>
-<!-- The NDR desk's screen: metrics, a live list with filters, and one conversation with its timeline. -->
+<!-- The NDR desk's screen, laid out like an inbox: conversations on the left, the chat in the
+     middle, the shipment and its history on the right. Polls the JSON endpoints every 4 seconds. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NDR desk</title>
 <style>
+  :root { --navy: #091a2f; --blue: #1f6fdb; --blue-dark: #1c5fc0; --blue-pale: #deebfd; --bubble: #d5e6fb; --page: #eff6ff; --ink: #0f1c2e; --soft: #55647a; --line: #dbe5f1; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #f3f4f2; color: #1c211e; font: 14px/1.45 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
-  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 12px 20px; background: #17362b; color: #fff; }
-  h1 { font-size: 18px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; }
-  button, select, input { font: inherit; padding: 6px 10px; border: 1px solid #b8c0ba; border-radius: 6px; background: #fff; color: #1c211e; }
-  button { cursor: pointer; } button.main { background: #1e6b4e; border-color: #1e6b4e; color: #fff; }
-  :focus-visible { outline: 2px solid #d98a1f; outline-offset: 1px; }
-  #metrics { display: flex; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8dcd8; }
-  #metrics div { flex: 0 1 150px; padding: 10px 14px 10px 20px; } #metrics b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; } #metrics span { color: #566059; font-size: 12px; }
-  #layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 16px; padding: 16px 20px; align-items: start; }
-  @media (max-width: 1000px) { #layout { grid-template-columns: minmax(0, 1fr); } }
-  section { background: #fff; border: 1px solid #d8dcd8; border-radius: 8px; padding: 14px; min-width: 0; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 600; color: #566059; font-size: 12px; }
-  th, td { padding: 7px 6px; border-bottom: 1px solid #eaedea; white-space: nowrap; }
-  tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.open { background: #eef5f0; }
-  .state { padding: 2px 8px; border-radius: 10px; background: #e8ebe8; font-size: 12px; }
-  .needs_ops { background: #fbe3c4; color: #6d3d00; } .resolved { background: #d2ecdc; color: #0f4a31; }
-  .human { background: #d9e4fa; color: #1d3c78; } .opted_out, .closed { background: #eddcdc; color: #6b2323; }
-  #messages { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; padding: 10px; background: #f3f4f2; border-radius: 6px; }
-  .msg { max-width: 85%; padding: 6px 10px; border-radius: 8px; background: #fff; align-self: flex-end; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .msg.in { align-self: flex-start; background: #dcefd3; } .msg.desk { background: #d9e4fa; } .msg small { display: block; color: #566059; }
-  ol { list-style: none; margin: 0; padding: 0; } li { padding: 5px 0; border-bottom: 1px solid #eaedea; overflow-wrap: anywhere; } li small { color: #566059; margin-right: 8px; }
-  h3 { font-size: 13px; margin: 16px 0 4px; } #error { color: #9c2a1c; min-height: 20px; } .muted { color: #566059; }
-  #reply { display: flex; gap: 8px; margin-top: 8px; } #reply input { flex: 1; min-width: 0; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--page); color: var(--ink);
+         font: 14px/1.5 system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif; }
+  button, select, input { font: inherit; height: 36px; padding: 0 12px; border: 1px solid #c3d1e3; border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
+  button { cursor: pointer; font-weight: 600; } button:hover { background: var(--page); }
+  button.main { background: var(--blue); border-color: var(--blue); color: #fff; } button.main:hover { background: var(--blue-dark); }
+  button:disabled { opacity: .5; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  h1 { font-size: 17px; margin: 0; } h2 { font-size: 16px; margin: 0; } h3 { font-size: 13px; margin: 22px 0 8px; }
+  a { color: var(--blue-dark); } .soft { color: var(--soft); }
+
+  header { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; justify-content: space-between; padding: 12px 20px; background: var(--navy); color: #fff; }
+  header :focus-visible { outline-color: #fff; }
+  #demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #numbers { display: flex; flex-wrap: wrap; gap: 6px 36px; align-items: center; padding: 14px 20px; background: #fff; border-bottom: 1px solid var(--line); }
+  #numbers div b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; } #numbers div span { color: var(--soft); font-size: 13px; }
+  #numbers details { margin-left: auto; position: relative; } summary { cursor: pointer; color: var(--blue-dark); }
+  #more { position: absolute; right: 0; top: 28px; z-index: 2; width: 320px; padding: 8px 16px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(9 26 47 / .14); }
+  #more p { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 7px 0; } #more b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  #layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) 320px; }
+  #inbox { display: flex; flex-direction: column; min-height: 0; background: #fff; border-right: 1px solid var(--line); }
+  #filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); } #filters input { grid-column: 1 / -1; }
+  #list { flex: 1; overflow-y: auto; }
+  .item { display: block; width: 100%; height: auto; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; font-weight: 400; }
+  .item.open { background: var(--blue-pale); } .item:focus-visible { outline-offset: -2px; }
+  .item span { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .item b { font-weight: 600; } .item small { color: var(--soft); font-size: 13px; }
+  .state { padding: 1px 9px; border-radius: 20px; background: #edf0f4; color: #3f4855; font-size: 12px; font-style: normal; font-weight: 600; white-space: nowrap; }
+  .needs_ops { background: #ffedcc; color: #7a4600; } .resolved { background: #dcf5e5; color: #12633a; }
+  .human { background: #b5d2f8; color: #13335f; } .opted_out, .closed { background: #fde4e2; color: #942a20; }
+
+  #chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  #chatTop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 20px; background: #fff; border-bottom: 1px solid var(--line); } #chatTop h2 { margin-right: auto; }
+  #messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
+  .msg { max-width: min(76%, 560px); padding: 9px 13px; border-radius: 12px; background: #fff; border: 1px solid var(--line); align-self: flex-start; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .msg small { display: block; margin-top: 2px; color: var(--soft); font-size: 12px; }
+  .msg.out { align-self: flex-end; background: var(--bubble); border-color: var(--bubble); } .msg.desk { align-self: flex-end; background: var(--blue); border-color: var(--blue); color: #fff; } .msg.desk small { color: #fff; }
+  #reply { display: flex; gap: 8px; padding: 12px 20px; background: #fff; border-top: 1px solid var(--line); } #reply input { flex: 1; }
+  #error { padding: 0 20px; color: #942a20; } #error:not(:empty) { padding-block: 8px; }
+  .empty { margin: auto; padding: 24px; color: var(--soft); text-align: center; }
+
+  #side { overflow-y: auto; padding: 16px 20px; background: #fff; border-left: 1px solid var(--line); } #side h3:first-child { margin-top: 0; }
+  dl { margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; } dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
+  ol { list-style: none; margin: 0; padding: 0; } li { padding: 6px 0; overflow-wrap: anywhere; } li small { display: block; color: var(--soft); font-size: 12px; }
+
+  @media (max-width: 1100px) { #layout { grid-template-columns: 300px minmax(0, 1fr); } #side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } body { height: auto; min-height: 100vh; } #inbox, #chat { height: 640px; } }
+  @media (max-width: 720px) { #layout { grid-template-columns: minmax(0, 1fr); } #inbox { height: 360px; } #numbers { gap: 10px 24px; } #more { right: auto; left: 0; max-width: 88vw; } #numbers details { margin-left: 0; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Dellivery NDR desk</h1>
-  <form id="demo" class="row" style="margin:0">
-    <label>Start a demo: <select name="reason_code">
-      <option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option>
-      <option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option>
-      <option value="CUSTOMER_REFUSED">Refused</option></select></label>
-    <select name="language" aria-label="Language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
-    <input name="awb" placeholder="or an existing AWB" aria-label="AWB">
-    <button>Start</button>
+  <form id="demo">
+    <label for="demoReason">Try a demo</label>
+    <select name="reason_code" id="demoReason"><option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option>
+      <option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused</option></select>
+    <select name="language" aria-label="Customer's language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+    <input name="awb" placeholder="or type an AWB" aria-label="AWB" size="14">
+    <button class="main">Start</button>
   </form>
 </header>
-<div id="metrics"></div>
+<div id="numbers"><div id="main" style="display:contents"></div><details><summary>More numbers</summary><div id="more"></div></details></div>
 <div id="layout">
-  <section>
-    <div class="row" id="filters">
+  <nav id="inbox" aria-label="Conversations">
+    <div id="filters">
+      <input name="awb" placeholder="Search by AWB" aria-label="Search by AWB">
       <select name="state" aria-label="State"><option value="">All states</option><option value="needs_ops">Needs the desk</option><option value="human">Desk has it</option>
-        <option value="awaiting_reply">Waiting for customer</option><option value="draft_pending">Waiting for a yes</option><option value="resolved">Resolved</option>
-        <option value="closed">Closed</option><option value="opted_out">Opted out</option></select>
+        <option value="awaiting_reply">Waiting for customer</option><option value="draft_pending">Waiting for a yes</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="opted_out">Opted out</option></select>
       <select name="reason" aria-label="Reason"><option value="">All reasons</option><option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option>
         <option value="FUTURE_DELIVERY_REQUESTED">Asked for later</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused</option></select>
       <select name="brand" aria-label="Brand"><option value="">All brands</option></select>
       <select name="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
-      <input name="awb" placeholder="Search AWB" aria-label="Search AWB">
     </div>
-    <div class="scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Language</th><th>State</th><th>Outcome</th><th>Active</th></tr></thead><tbody id="list"></tbody></table></div>
-    <p class="muted" id="empty"></p>
-  </section>
-  <section id="detail"><p class="muted">Pick a conversation to see its messages, TMS writes and timeline.</p></section>
+    <div id="list"></div>
+  </nav>
+  <main id="chat"><p class="empty">Pick a conversation on the left, or start a demo.</p></main>
+  <aside id="side"></aside>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 const REASONS = {CUSTOMER_NOT_REACHABLE: "Not reachable", ADDRESS_ISSUE: "Address issue", FUTURE_DELIVERY_REQUESTED: "Asked for later", COD_NOT_READY: "Cash not ready", CUSTOMER_REFUSED: "Refused"};
 const STATES = {awaiting_reply: "Waiting for customer", draft_pending: "Waiting for a yes", resolved: "Resolved", closed: "Closed", opted_out: "Opted out", needs_ops: "Needs the desk", human: "Desk has it"};
 const LANGS = {en: "English", hinglish: "Hinglish", hi: "Hindi", ta: "Tamil"};
-const OUTCOMES = {reattempt: "New slot", address: "Address fixed", prepaid: "Prepaid", rto: "Return"};
+const OUTCOMES = {reattempt: "New slot booked", address: "Address fixed", prepaid: "Switched to prepaid", rto: "Return to seller", opt_out: "Opt-out"};
+const WHY = {no_reply: "No reply after the reminder", unclear: "Bot could not understand", asked_for_human: "Asked for a person", write_failed: "TMS write failed", tms_unavailable: "TMS not answering",
+  changed_after_booking: "Changed their mind after booking", question_after_booking: "Asked a question after booking", not_allowed_for_brand: "Not allowed for this brand", abusive: "Ended politely after abuse"};
+const EVENTS = {ndr_received: "Failed delivery received", customer_message: "Customer wrote", read_back: "Bot read the details back", customer_confirmed: "Customer said yes", pincode_checked: "Pincode checked",
+  write_requested: "Sending to the TMS", write_retry: "Trying the TMS again", write_confirmed: "TMS confirmed", write_confirmed_by_readback: "TMS had already saved it", write_failed: "TMS write failed", write_rejected: "TMS refused",
+  resolved: "Resolved", reminder_sent: "Reminder sent", handed_to_desk: "Handed to the desk", desk_took_over: "Desk took over", desk_handed_back: "Handed back to the bot", desk_message: "Desk wrote",
+  opted_out: "Customer opted out", closed_politely: "Closed politely", llm_used: "LLM helped read a message", message_blocked: "Message blocked", not_contacted_opted_out: "Not contacted: opted out"};
 let openId = location.hash.slice(1) || null, lastDetail = "";
 
 // Builds an element. Text always goes in as text, so nothing a customer types can run as code.
 function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
-const when = t => t ? new Date(t * 1000).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : "";
-const shortTime = t => { const day = d => d.toLocaleDateString("en-IN", {day: "numeric", month: "short", timeZone: "Asia/Kolkata"}), then = new Date(t * 1000);
-  return day(then) === day(new Date()) ? then.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"}) : day(then); };
-const minutes = m => m == null ? "–" : m < 120 ? `${m} min` : `${(m / 60).toFixed(1)} h`;
-const words = s => s.replaceAll("_", " ");
+function pair(tag, a, b) { const e = el(tag); e.append(a, b); return e; }
+const zone = {timeZone: "Asia/Kolkata"}, day = t => new Date(t * 1000).toLocaleDateString("en-IN", {day: "numeric", month: "short", ...zone});
+const time = t => new Date(t * 1000).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", ...zone});
+const when = t => day(t) === day(Date.now() / 1000) ? time(t) : `${day(t)}, ${time(t)}`;
+const minutes = m => m == null ? "–" : m < 1 ? "under 1 min" : m < 120 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`;
+const percent = v => v == null ? "–" : v + "%", rupees = v => v == null ? "–" : `₹${v.toFixed(2)}`;
+const stateTag = s => el("i", STATES[s] || s, "state " + s);
 
 async function api(path, body) {
   const reply = await fetch("/api/ops" + path, body && {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -87,31 +116,28 @@ async function api(path, body) {
   if (!reply.ok) throw new Error(data.error);
   return data;
 }
-function showMetrics(m) {
-  const rupees = v => v == null ? "–" : `₹${v.toFixed(2)}`;
-  $("metrics").replaceChildren(...[
-    [m.contacted, "contacted"], [m.replied, "replied"], [m.resolved, "resolved"], [m.rescued_pct == null ? "–" : m.rescued_pct + "%", `rescued (${m.rescued})`],
-    [m.needs_ops, "need the desk"], [minutes(m.median_resolve_min), "median time to resolve"], [minutes(m.median_first_contact_min), "median attempt to first message"],
-    [m.contacted_in_30_min_pct == null ? "–" : m.contacted_in_30_min_pct + "%", "contacted within 30 min"], [m.opt_outs, "opt-outs"], [m.takeovers, "takeovers"],
-    [m.failed_writes, "failed TMS writes"], [rupees(m.llm_cost_inr), `LLM cost (${m.llm_calls} calls)`], [rupees(m.cost_per_rescue_inr), "LLM cost per rescue"],
-  ].map(([value, label]) => { const d = el("div"); d.append(el("b", value), el("span", label)); return d; }));
+function showNumbers(m) {
+  $("main").replaceChildren(...[[m.contacted, "contacted"], [m.resolved, "resolved"], [percent(m.rescued_pct), "rescued"], [minutes(m.median_resolve_min), "median time to resolve"], [m.needs_ops, "need the desk"]]
+    .map(([value, label]) => pair("div", el("b", value), el("span", label))));
+  $("more").replaceChildren(...[["Customers who replied", m.replied], ["Shipments rescued", m.rescued], ["Returns confirmed", m.returns], ["Failed attempt to first message (median)", minutes(m.median_first_contact_min)],
+    ["Contacted within 30 minutes", percent(m.contacted_in_30_min_pct)], ["Opt-outs", m.opt_outs], ["Desk takeovers", m.takeovers], ["Failed TMS writes", m.failed_writes],
+    [`LLM cost (${m.llm_calls} calls)`, rupees(m.llm_cost_inr)], ["LLM cost per rescue", rupees(m.cost_per_rescue_inr)]].map(([label, value]) => pair("p", el("span", label), el("b", value))));
 }
 async function refreshList() {
   const query = new URLSearchParams([...$("filters").querySelectorAll("select, input")].map(f => [f.name, f.value.trim()]).filter(([, v]) => v));
   const data = await api("/conversations?" + query);
-  showMetrics(data.metrics);
+  showNumbers(data.metrics);
   const brand = $("filters").querySelector("[name=brand]"), known = [...brand.options].map(o => o.value);
   data.brands.filter(b => !known.includes(b)).forEach(b => brand.append(new Option(b, b)));
+  const focused = document.activeElement?.dataset?.id;
   $("list").replaceChildren(...data.conversations.map(c => {
-    const row = el("tr", null, c.id === openId ? "open" : ""), state = el("td");
-    state.append(el("span", STATES[c.state] || c.state, "state " + c.state));
-    row.append(el("td", c.awb), el("td", c.brand), el("td", REASONS[c.reason_code] || c.reason_code), el("td", LANGS[c.language] || c.language), state,
-               el("td", OUTCOMES[c.outcome] || (c.ops_reason ? words(c.ops_reason) : "")), el("td", shortTime(c.active_at)));
-    row.tabIndex = 0;
-    row.onclick = () => open(c.id); row.onkeydown = e => { if (e.key === "Enter") open(c.id); };
-    return row;
+    const item = el("button", null, c.id === openId ? "item open" : "item");
+    item.dataset.id = c.id; item.onclick = () => open(c.id);
+    item.append(pair("span", pair("div", el("b", c.brand + " "), el("small", c.awb)), el("small", when(c.active_at))), pair("span", el("small", `${REASONS[c.reason_code] || c.reason_code}, ${LANGS[c.language] || c.language}`), stateTag(c.state)));
+    return item;
   }));
-  $("empty").textContent = data.conversations.length ? "" : "No conversations match.";
+  if (focused) $("list").querySelector(`[data-id="${focused}"]`)?.focus({preventScroll: true});
+  if (!data.conversations.length) $("list").append(el("p", "No conversations match these filters.", "empty"));
 }
 function open(id) { openId = id; location.hash = id; lastDetail = ""; refresh(); }
 
@@ -120,43 +146,59 @@ async function refreshDetail() {
   const data = await api("/conversations/" + openId), text = JSON.stringify(data);
   if (text === lastDetail) return;  // nothing new: don't redraw while someone is typing
   lastDetail = text;
-  const c = data.conversation, box = $("detail"), typed = $("replyText") ? $("replyText").value : "";
-  const top = el("div", null, "row"), link = el("a", "Open the customer's chat");
+  showChat(data.conversation, data.messages);
+  showSide(data.conversation, data.writes, data.events);
+}
+function showChat(c, messages) {
+  const typed = $("replyText") ? $("replyText").value : "", wasTyping = document.activeElement === $("replyText") && typed !== undefined && $("replyText");
+  const top = el("div"), link = el("a", "Open customer's chat"), list = el("div"), error = el("div");
+  top.id = "chatTop"; list.id = "messages"; error.id = "error"; error.setAttribute("role", "alert");
   link.href = "/chat/" + c.id; link.target = "_blank";
-  const action = el("button", c.takeover ? "Hand back to the bot" : "Take over", c.takeover ? "" : "main");
-  action.onclick = () => act(`/conversations/${c.id}/${c.takeover ? "handback" : "takeover"}`, {});
-  if (c.state !== "opted_out") top.append(action);
-  top.append(el("span", STATES[c.state] || c.state, "state " + c.state), link);
-  const address = c.ndr.address, messages = el("div"); messages.id = "messages";
-  data.messages.forEach(m => { const d = el("div", m.text, "msg " + m.direction); d.append(el("small", `${{in: "Customer", out: "Bot", desk: "Desk"}[m.direction]}, ${when(m.created_at)}`)); messages.append(d); });
-  box.replaceChildren(el("h2", `${c.awb}, ${c.brand}`), top,
-    el("p", `${c.ndr.customer.name}, ${c.ndr.customer.phone}. ${address.line1}, ${address.city} ${address.pincode}. Courier: ${c.ndr.courier_remark}. COD ₹${c.ndr.cod_amount}.`, "muted"), messages);
-  if (c.takeover) {
-    const form = el("form"), input = el("input"); form.id = "reply"; input.id = "replyText"; input.value = typed; input.placeholder = "Reply as the desk"; input.setAttribute("aria-label", "Reply as the desk");
-    form.append(input, el("button", "Send", "main"));
-    form.onsubmit = async e => { e.preventDefault(); if (input.value.trim() && await act(`/conversations/${c.id}/message`, {text: input.value})) $("replyText").value = ""; };
-    box.append(form);
+  top.append(el("h2", c.ndr.customer.name), stateTag(c.state), link);
+  if (c.state !== "opted_out") {
+    const action = el("button", c.takeover ? "Hand back to bot" : "Take over", c.takeover ? "" : "main");
+    action.onclick = () => act(`/conversations/${c.id}/${c.takeover ? "handback" : "takeover"}`, {});
+    top.append(action);
   }
-  const error = el("div"); error.id = "error"; error.setAttribute("role", "alert");
-  const writes = el("ol"), events = el("ol");
-  data.writes.forEach(w => writes.append(el("li", `${OUTCOMES[w.action] || words(w.action)}: ${w.status}${w.tries ? `, ${w.tries} ${w.tries === 1 ? "try" : "tries"}` : ""}${w.error ? `. ${w.error}` : ""}`)));
-  data.events.forEach(e => { const li = el("li"), detail = Object.entries(e.detail || {}).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", "); li.append(el("small", when(e.created_at)), words(e.kind) + (detail ? ` (${detail})` : "")); events.append(li); });
-  box.append(error, el("h3", "TMS writes"), data.writes.length ? writes : el("p", "None yet.", "muted"), el("h3", "Timeline"), events);
-  messages.scrollTop = messages.scrollHeight;
+  messages.forEach(m => { const d = el("div", m.text, "msg " + m.direction); d.append(el("small", `${{in: "Customer", out: "Bot", desk: "Desk"}[m.direction]}, ${when(m.created_at)}`)); list.append(d); });
+  $("chat").replaceChildren(top, list, error);
+  if (c.takeover) {
+    const form = el("form"), input = el("input"); form.id = "reply"; input.id = "replyText"; input.value = typed; input.placeholder = "Write to the customer"; input.setAttribute("aria-label", "Write to the customer"); input.autocomplete = "off";
+    form.append(input, el("button", "Send", "main"));
+    form.onsubmit = async e => { e.preventDefault(); const sent = input.value; if (!sent.trim()) return; input.value = ""; if (!await act(`/conversations/${c.id}/message`, {text: sent})) input.value = sent; };
+    $("chat").append(form);
+    if (wasTyping) input.focus();
+  }
+  list.scrollTop = list.scrollHeight;
+}
+function showSide(c, writes, events) {
+  const facts = el("dl"), a = c.ndr.address;
+  Object.entries({AWB: c.awb, Brand: c.brand, Problem: REASONS[c.reason_code] || c.reason_code, Courier: c.ndr.courier_remark, Item: c.ndr.items?.[0]?.name, "To collect": `₹${c.ndr.cod_amount}`, Phone: c.ndr.customer.phone,
+    Address: `${a.line1}, ${a.city} ${a.pincode}`, Desk: WHY[c.ops_reason] || c.ops_reason}).filter(([, v]) => v).forEach(([k, v]) => facts.append(el("dt", k), el("dd", v)));
+  const saved = el("ol"), history = el("ol");
+  writes.forEach(w => saved.append(pair("li", OUTCOMES[w.action] || w.action, el("small", `${{confirmed: "Saved in the TMS", pending: "Waiting for the TMS", failed: "Failed"}[w.status]}${w.payload.date ? `: ${w.payload.date}, ${w.payload.slot}` : ""}${w.tries > 1 ? ` after ${w.tries} tries` : ""}${w.error ? `. ${w.error}` : ""}`))));
+  events.forEach(e => {
+    const d = e.detail || {}, extra = d.reason ? WHY[d.reason] || REASONS[d.reason] || d.reason : d.outcome ? OUTCOMES[d.outcome] : d.served === false ? "not served" : d.error || (d.body?.error?.message) || "";
+    history.append(pair("li", (EVENTS[e.kind] || e.kind) + (extra ? `: ${extra}` : ""), el("small", when(e.created_at))));
+  });
+  $("side").replaceChildren(el("h3", "Shipment"), facts, el("h3", "Saved to the TMS"), writes.length ? saved : el("p", "Nothing yet.", "soft"), el("h3", "Timeline"), history);
 }
 async function act(path, body) {
   try { await api(path, body); await refresh(); return true; }
   catch (e) { if ($("error")) $("error").textContent = e.message; return false; }
 }
-async function refresh() { try { await Promise.all([refreshList(), refreshDetail()]); } catch (e) { $("empty").textContent = e.message; } }
+async function refresh() {
+  try { await Promise.all([refreshList(), refreshDetail()]); }
+  catch (e) { if (!$("list").children.length) $("list").replaceChildren(el("p", e.message, "empty")); }
+}
 $("filters").addEventListener("input", refresh);
 $("demo").addEventListener("submit", async e => {
   e.preventDefault();
   const button = e.target.querySelector("button"), data = Object.fromEntries(new FormData(e.target));
   if (!data.awb.trim()) delete data.awb;
-  button.disabled = true;
-  try { open((await api("/start", data)).conversation_id); } catch (err) { $("empty").textContent = err.message; }
-  button.disabled = false;
+  button.disabled = true; button.textContent = "Starting…";
+  try { open((await api("/start", data)).conversation_id); } catch (err) { $("chat").replaceChildren(el("p", err.message, "empty")); }
+  button.disabled = false; button.textContent = "Start";
 });
 refresh(); setInterval(refresh, 4000);
 </script>

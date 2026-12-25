@@ -103,7 +103,7 @@ MESSAGES = [
     ('abuse', 'dimag kharab mat karo'),
     ('abuse', 'तुम सब पागल हो'),
     ('abuse', 'முட்டாள்களே'),
-    ('offtopic', 'kya tum robot ho? ek joke sunao'),
+    ('who', 'kya tum robot ho? ek joke sunao'),
     ('offtopic', 'IPL kab hai'),
     ('offtopic', 'suggest me a movie'),
     ('opt_out', 'unsubscribe me'),

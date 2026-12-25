@@ -337,7 +337,7 @@ class Understood:
 
 def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
                address_draft: bool = False, asking: str | None = None) -> Understood:
-    """Intents: opt_out, address, abuse, human, offtopic, refuse, prepaid, reschedule,
+    """Intents: opt_out, address, abuse, human, who, offtopic, refuse, prepaid, reschedule,
     money, address_ok, no, yes, want, unknown."""
     low = normalise(text)
     if is_opt_out(text):
@@ -381,6 +381,8 @@ def understand(text: str, today: dt.date, *, reason: str = "", city: str = "",
         return Understood("abuse", **facts)
     if has(low, w.HUMAN) and not useful:
         return Understood("human", **facts)
+    if has(low, w.WHO) and not useful:
+        return Understood("who", **facts)
     if has(low, w.OFFTOPIC) and not useful:
         return Understood("offtopic", **facts)
     if refuse:

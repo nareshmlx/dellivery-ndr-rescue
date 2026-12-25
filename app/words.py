@@ -102,7 +102,18 @@ HUMAN = ["(talk|speak|connect)( me)? (to|with) .*(human|person|agent|someone|man
          "customer (care|support|service)", "call me( back)?", "give me a call", "(mujhe )?call kar(o|do| do|iye)", "kisi se baat",
          "insaan se baat", "मुझे कॉल", "किसी से बात", "इंसान से बात", "कॉल कीजिए", "कॉल करो", "என்னை அழை", "யாரிடமாவது பேச", "மனிதரிடம் பேச", "கால் பண்ணு"]
 
-YES = ["yes", "yeah", "yep", "yup", "ya", "ok", "okay", "k", "correct", "right", "confirm", "confirmed", "sure", "fine", "perfect", "great",
+# Words people end a chat with.
+THANKS = ["thanks", "thank you", "thankyou", "thx", "ty", "bye", "good (night|day)", "shukriya", "dhanyava+d", "nandri",
+          "धन्यवाद", "शुक्रिया", "நன்றி"]
+QUESTION = ["can", "could", "what", "when", "where", "how", "who", "which", "why", "(will|is|are|do|does) (you|it|the|they|he|she|there|this)",
+            "kya", "kab", "kaise", "kaun", "kahan", "kitn[aei]", "क्या", "कब", "कैसे", "कौन", "कहाँ", "कितन[ाेी]",
+            "எப்போது", "எப்படி", "யார்", "எங்கே", "என்ன", "எவ்வளவு"]
+
+# "Are you a bot?", "who is this?"
+WHO = ["who (is this|are you|r u)", "are you (a |an )?(bot|robot|human|real|ai|machine|computer)\\b.*", "is this (a |an )?(bot|robot|ai)", "kaun (ho|hai|bol)( \\w+)*",
+       "(robot|bot) (ho|hai)( kya)?", "आप कौन", "कौन (हो|है|बोल)", "रोबोट", "யார் (நீங்கள்|நீ|இது)", "நீங்கள் யார்", "ரோபோ"]
+
+YES = ["book it", "book kar( do| dijiye)", "please do", "do it", "kar do", "kar dijiye", "kardo", "कर दो", "कर दीजिए", "செய்யுங்கள்", "பண்ணுங்க", "yes", "yeah", "yep", "yup", "ya", "ok", "okay", "k", "correct", "right", "confirm", "confirmed", "sure", "fine", "perfect", "great",
        "go ahead", "done", "absolutely", "haan", "han", "haa", "ha", "haanji", "ji", "sahi", "theek", "thik", "bilkul", "pakka", "aam", "aama", "sari", "seri",
        "हाँ", "हां", "हा", "जी", "सही", "ठीक", "बिल्कुल", "पक्का", "ஆம்", "ஆமா", "ஆமாம்", "சரி", "ஓகே", "👍", "✅"]
 NO = ["no", "nope", "nah", "not", "don'?t", "wrong", "incorrect", "nahi", "nahin", "nhi", "nai", "mat", "galat", "illai", "illa",

@@ -69,7 +69,7 @@ Replies come only from templates, and none mentions discounts, refunds or free d
 |---|---|---|
 | Web chat, not WhatsApp | Works now; WhatsApp Business needs approval | Customers must open a link |
 | Rules first, LLM as fallback | Most messages cost ₹0, same answer every time | New wording needs a word-list entry or the LLM |
-| Templates, not free text | No wrong promises | Less natural |
+| Templates, not free text | No wrong promises | Less natural, so they are written short, like text messages |
 | Polling, with the webhook only as a nudge | Never misses an event | Up to 2 minutes slower |
 | SQLite and one process | Nothing to run or install | One instance only; more would need Postgres |
 | No second write after a change of mind | No double booking | The desk handles it |

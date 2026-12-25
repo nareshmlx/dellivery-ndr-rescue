@@ -129,3 +129,13 @@ The client was first written without knowing the sandbox's response shapes. Stag
 ## Stage 15: brand settings (`config/brands.json`)
 
 Tone, languages and allowed actions per brand. If a brand doesn't allow an action, the chat goes to the desk. Left out: voice calls.
+
+## Wording pass: making the chat sound human (`templates.py`, `chat.html`)
+
+**What changed.** The first version was correct but read like a form. Now the bot says hello and asks its question in two short messages, says "tomorrow evening (Saturday, 26 December)" instead of only a date, uses a different closing question for each action ("Shall I book it?", "Is that right?"), and reminds cash customers of the amount. The chat page shows "typing…" before each reply. The replies are still fixed templates.
+
+**Questions**
+1. *"Does it pretend to be a person?"* No. It introduces itself as Dellivery's delivery assistant. "Are you a bot?" gets "I'm Dellivery's automated assistant", and it offers a real person.
+2. *"Why keep the date next to 'tomorrow'?"* A customer may read the message after midnight. The date removes the doubt.
+3. *"Is the typing pause slowing the tests or the eval hooks?"* No. It is only in the chat page. The hooks answer as soon as the write is done.
+4. *"How does a chat end?"* The bot says goodbye once. After that, "okay" and "thanks" get no reply. "When will it come?" repeats the booking. A question the bot can't answer goes to the desk as `question_after_booking`, so nobody is ignored. STOP still works at any time.

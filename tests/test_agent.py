@@ -44,7 +44,7 @@ class RescheduleTests(unittest.TestCase):
     def test_sunday_is_moved_and_read_back(self):
         w = chat("CUSTOMER_NOT_REACHABLE", "Main ghar pe nahi tha, parso subah theek hai", day=25)  # a Friday
         self.assertIn("Sunday ko delivery nahi hoti", w.last[0])
-        self.assertIn("Monday, 28 December", w.last[0])
+        self.assertIn("Monday subah (28 December)", w.last[0])
         w.say("Haan sahi hai")
         self.assertEqual(w.writes()[0][1]["date"], "2026-12-28")
 
@@ -67,25 +67,57 @@ class RescheduleTests(unittest.TestCase):
         self.assertEqual((len(w.writes()), w.conv()["state"]), (1, "resolved"))
 
 
+class AfterTheBookingTests(unittest.TestCase):
+    def booked(self, **kw):
+        return chat("CUSTOMER_NOT_REACHABLE", "tomorrow evening", "yes", **kw)
+
+    def test_goodbye_is_said_once_then_silence(self):
+        w = self.booked()
+        self.assertEqual(w.say("okay"), ["You're all set. Have a great day! 😊"])
+        for text in ["okay", "okay", "thanks", "thank you so much for your help", "👍", "ठीक है", "ok I will be there then", "hmm", "நன்றி", "bye"]:
+            self.assertEqual(w.say(text), [], text)
+        self.assertEqual((len(w.writes()), w.conv()["state"]), (1, "resolved"))
+
+    def test_a_real_question_is_never_ignored(self):
+        w = self.booked()
+        w.say("okay")
+        self.assertIn("tomorrow evening (Tuesday, 22 December)", w.say("when will it come?")[0])
+        self.assertIn("someone from our team", w.say("great, can my neighbour take it")[0])
+        self.assertEqual((w.conv()["state"], w.conv()["ops_reason"]), ("needs_ops", "question_after_booking"))
+
+    def test_stop_and_changes_still_work_after_goodbye(self):
+        w = self.booked()
+        w.say("okay", "okay")
+        self.assertEqual(len(w.say("STOP")), 1)
+        self.assertEqual(w.conv()["state"], "opted_out")
+        w = self.booked()
+        w.say("okay", "okay", "actually Wednesday morning")
+        self.assertEqual((len(w.writes()), w.conv()["state"]), (1, "needs_ops"))
+
+    def test_wanting_it_after_a_return_goes_to_the_desk(self):
+        w = chat("CUSTOMER_REFUSED", "send it back", "yes", "Yes I want it")
+        self.assertEqual((len(w.writes()), w.conv()["state"]), (1, "needs_ops"))
+
+
 class AddressConversationTests(unittest.TestCase):
     FULL = "The address is wrong. It is Flat 302, Shanti Apartments, near SBI ATM, pincode 411021"
 
     def test_bad_pincode_is_rejected_then_corrected(self):
         w = chat("ADDRESS_ISSUE", self.FULL.replace("411021", "41102"))
-        self.assertIn("41102 is not a valid pincode", w.last[0])
+        self.assertIn("41102 doesn't look right", w.last[0])
         w.say("Sorry, it is 411021", "Yes, correct")
         self.assertEqual(w.writes(), [("address", {"line1": "Flat 302, Shanti Apartments", "landmark": "SBI ATM", "city": "Pune", "pincode": "411021"})])
 
     def test_pincode_the_tms_does_not_serve(self):
         w = chat("ADDRESS_ISSUE", self.FULL, bad_pincodes={"411021"})
-        self.assertIn("don't deliver to pincode 411021", w.last[0])
+        self.assertIn("don't deliver to 411021", w.last[0])
         self.assertEqual(w.conv()["state"], "awaiting_reply")
 
     def test_missing_parts_are_asked_for(self):
         w = chat("ADDRESS_ISSUE", "House 14, MG Road")
         self.assertIn("landmark", w.last[0])
-        self.assertIn("landmark", w.say("411021")[0])
-        self.assertIn("House 14, MG Road, landmark City Mall, Pune, 411021", w.say("City Mall")[0])
+        self.assertIn("I just need a nearby landmark.", w.say("411021")[0])
+        self.assertIn("House 14, MG Road\nLandmark: City Mall\nPune 411021", w.say("City Mall")[0])
 
     def test_only_the_pincode_was_wrong(self):
         w = chat("ADDRESS_ISSUE", "411021", "near City Mall", "yes", remark="Pincode mismatch")
@@ -160,12 +192,26 @@ class OtherOutcomeTests(unittest.TestCase):
         self.assertIn("செவ்வாய்", w.last[0])
         self.assertIn("22 December", w.say("actually tomorrow morning please")[0])
 
+    def test_are_you_a_bot_gets_an_honest_answer(self):
+        for text, language, honest in [("are you a bot?", "en", "automated"), ("kaun ho?", "hinglish", "automated"), ("आप कौन हैं?", "hi", "ऑटोमेटेड"), ("நீங்கள் யார்?", "ta", "தானியங்கி")]:
+            w = chat("CUSTOMER_NOT_REACHABLE", "tomorrow evening", text, language=language)
+            self.assertIn(honest, w.last[0])
+            self.assertEqual((w.writes(), w.conv()["state"]), ([], "draft_pending"))  # the booking is still waiting for a yes
+
+    def test_cash_reminder_only_when_paying_cash(self):
+        self.assertIn("₹399", chat("CUSTOMER_NOT_REACHABLE", "tomorrow evening", "book it").last[0])
+        w = chat("COD_NOT_READY", "can I pay online", "yes", "tomorrow evening", "yes")
+        self.assertEqual([a for a, _ in w.writes()], ["payment-mode", "reattempt"])
+        self.assertNotIn("₹", w.last[0])
+
     def test_every_opener_in_every_language(self):
         seen = set()
         for reason in ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "COD_NOT_READY", "CUSTOMER_REFUSED"]:
             for language in ["en", "hinglish", "hi", "ta"]:
                 w = World([make_ndr(reason=reason, language=language)])
-                seen.add(w.start())
+                w.start()
+                self.assertEqual(len(w.texts()), 2)  # hello, then the question
+                seen.add(w.texts()[1])
         self.assertEqual(len(seen), 20)
 
 
@@ -176,7 +222,7 @@ class OptOutTests(unittest.TestCase):
         self.assertEqual(w.say("tomorrow evening", "yes", "STOP"), [])
         w.clock.sleep(7200)
         w.agent.tick()
-        self.assertEqual(len(w.texts()), 2)  # opener and the one confirmation
+        self.assertEqual(len(w.texts()), 3)  # two opening messages and the one confirmation
         with self.assertRaises(DeskError):
             w.agent.take_over(w.conv_id)
 
@@ -289,7 +335,7 @@ class ReminderTests(unittest.TestCase):
         for _ in range(12):
             w.clock.sleep(15 * 60)
             w.agent.tick()
-        self.assertEqual((w.kinds().count("reminder_sent"), len(w.texts())), (1, 2))
+        self.assertEqual((w.kinds().count("reminder_sent"), len(w.texts())), (1, 3))
         self.assertEqual((w.conv()["state"], w.conv()["ops_reason"]), ("needs_ops", "no_reply"))
         w.say("tomorrow evening", "yes")  # a late answer still works
         self.assertEqual(w.conv()["state"], "resolved")
@@ -298,11 +344,11 @@ class ReminderTests(unittest.TestCase):
         w = chat("CUSTOMER_NOT_REACHABLE")
         w.clock.sleep(29 * 60)
         w.agent.tick()
-        self.assertEqual(len(w.texts()), 1)
+        self.assertEqual(len(w.texts()), 2)
         w.agent.take_over(w.conv_id)
         w.clock.sleep(5 * 3600)
         w.agent.tick()
-        self.assertEqual((len(w.texts()), w.conv()["state"]), (1, "human"))
+        self.assertEqual((len(w.texts()), w.conv()["state"]), (2, "human"))
 
 
 class DeskTests(unittest.TestCase):
