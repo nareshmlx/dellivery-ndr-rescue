@@ -29,14 +29,15 @@ python3 scripts/eval_samples.py --chaos           # same, with a TMS that fails 
 python3 scripts/live_check.py http://localhost:8000   # a running server against the real sandbox
 ```
 
-| Check (25 Dec 2026) | Result |
+| Check (last run 26 Dec 2026) | Result |
 |---|---|
 | 300 samples | 300 right |
 | 300 samples, 20% errors and 30% lost responses | 300 right, never two writes |
 | Live check, 6 cases in 4 languages, real sandbox | 24 of 24 |
-| 119 free-form phrasings, before tuning on them | 100 right (84%) |
+| 119 free-form phrasings, first try on 25 Dec, before tuning on them | 100 right (84%) |
+| 160 new whole chats, first try on 25 Dec, before fixing the misses | 148 right (92%) |
 
-The samples follow templates, so 100% there says little about real customers. The last row is the more honest number. Messages the rules miss get a clarifying question, then go to the desk. With an LLM configured, it is tried first.
+The samples follow templates, so 100% there says little about real customers. The last two rows are the more honest numbers. Messages the rules miss get a clarifying question, then go to the desk. With an LLM configured, it is tried first.
 
 ## Settings
 
