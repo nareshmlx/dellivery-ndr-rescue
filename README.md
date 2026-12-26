@@ -2,6 +2,7 @@
 
 When a cash-on-delivery parcel can't be delivered, this agent messages the customer on a web chat, in English, Hinglish, Hindi or Tamil. It agrees a fix (new slot, corrected address, online payment or a return), reads it back, and writes it to Dellivery's TMS exactly once. The NDR desk watches everything on a console and can take over any chat.
 
+- **Watch the 1-minute demo:** [docs/demo.mp4](docs/demo.mp4)
 - How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md)
 - The client problem and scope: [docs/discovery.md](docs/discovery.md)
 - What the TMS really answers: [docs/tms-notes.md](docs/tms-notes.md)
